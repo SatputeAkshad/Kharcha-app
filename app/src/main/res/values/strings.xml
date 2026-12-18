@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Kharcha</string>
+    <string name="widget_balance_desc">Balance and today\'s spend</string>
+    <string name="widget_add_desc">One-tap add</string>
+    <string name="widget_dashboard_desc">Balance, budget and quick buttons</string>
+    <string name="widget_quick_desc">Quick-add your usual categories</string>
+</resources>
