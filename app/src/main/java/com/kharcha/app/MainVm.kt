@@ -1,25 +1,40 @@
 package com.kharcha.app
 
 import android.app.Application
+import android.net.Uri
+import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.kharcha.app.data.Cats
+import com.kharcha.app.data.Exporter
 import com.kharcha.app.data.KharchaDb
+import com.kharcha.app.data.Loan
 import com.kharcha.app.data.Repo
 import com.kharcha.app.data.Txn
+import com.kharcha.app.data.Xlsx
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainVm(app: Application) : AndroidViewModel(app) {
-    val txns: StateFlow<List<Txn>> = KharchaDb.get(app).dao().all()
+    private val db = KharchaDb.get(app)
+
+    val txns: StateFlow<List<Txn>> = db.dao().all()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val loans: StateFlow<List<Loan>> = db.loans().all()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val budget = MutableStateFlow(Repo.budget(app))
+    val customExp = MutableStateFlow(Repo.customCats(app, "exp"))
+    val customInc = MutableStateFlow(Repo.customCats(app, "inc"))
 
-    fun add(paise: Long, category: String) {
-        viewModelScope.launch { Repo.add(getApplication(), paise, category) }
+    fun add(paise: Long, category: String, note: String) {
+        viewModelScope.launch { Repo.add(getApplication(), paise, category, note.trim()) }
     }
 
     fun remove(t: Txn) {
@@ -29,5 +44,49 @@ class MainVm(app: Application) : AndroidViewModel(app) {
     fun setBudget(paise: Long) {
         budget.value = paise
         viewModelScope.launch { Repo.setBudget(getApplication(), paise) }
+    }
+
+    fun setBalance(paise: Long) {
+        viewModelScope.launch { Repo.setBalance(getApplication(), paise) }
+    }
+
+    fun lend(name: String, paise: Long, remindAfterDays: Int?) {
+        viewModelScope.launch { Repo.lend(getApplication(), name, paise, remindAfterDays) }
+    }
+
+    fun received(loan: Loan) {
+        viewModelScope.launch { Repo.received(getApplication(), loan) }
+    }
+
+    private fun flowFor(type: String) = if (type == "inc") customInc else customExp
+
+    fun addCategory(type: String, raw: String) {
+        val name = raw.trim().take(10)
+        val builtIn = if (type == "inc") Cats.income else Cats.expense
+        val f = flowFor(type)
+        if (name.isEmpty() || (builtIn + f.value).any { it.equals(name, ignoreCase = true) }) return
+        f.value = f.value + name
+        Repo.saveCustomCats(getApplication(), type, f.value)
+    }
+
+    fun removeCategory(type: String, name: String) {
+        val f = flowFor(type)
+        f.value = f.value - name
+        Repo.saveCustomCats(getApplication(), type, f.value)
+    }
+
+    /** Writes everything to an Excel file at [uri] (chosen by the user in the system file picker). */
+    fun export(uri: Uri) {
+        val app = getApplication<Application>()
+        val t = txns.value
+        val l = loans.value
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = runCatching {
+                app.contentResolver.openOutputStream(uri)!!.use { Xlsx.write(it, Exporter.sheets(t, l)) }
+            }.isSuccess
+            withContext(Dispatchers.Main) {
+                Toast.makeText(app, if (ok) "Excel file saved" else "Could not save the file", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 }

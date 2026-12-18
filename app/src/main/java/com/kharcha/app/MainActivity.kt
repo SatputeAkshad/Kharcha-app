@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun parse(i: Intent?): Launch? {
-        val type = i?.getStringExtra("type") ?: return null
+        val type = i?.getStringExtra("type") ?: return null // "exp", "inc" or "owed"
         return Launch(type, i.getStringExtra("cat"))
     }
 }

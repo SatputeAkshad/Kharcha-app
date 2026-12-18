@@ -4,15 +4,19 @@ A fast, private expense tracker for Android, with home-screen widgets and a dark
 
 *Kharcha* (खर्चा) is Hindi for "expense". Everything is stored on your phone. There is no account, no ads, and the app never asks for internet access.
 
-> **Status:** early version (0.1.0). It builds and the code is complete, but it has had limited testing on real devices. Expect rough edges.
+> **Status:** version 0.2.0. It builds and has been installed and tried on a Pixel 10a, but it is still early. Expect rough edges.
 
 ## Screenshots
 
-The images below are renders of the app's design (same colours, fonts, layout and example data), not captures from a phone. Real device screenshots will replace them once the app has been tested on one. The HTML they are rendered from is in [`docs/mockups`](docs/mockups).
+The images below are renders of the app's design (same colours, fonts, layout and example data), not captures from a phone. The HTML they are rendered from is in [`docs/mockups`](docs/mockups).
 
-| Home | Add entry | History |
+| Home | Add expense | Lent to someone |
 |:---:|:---:|:---:|
-| <img src="docs/images/home.png" width="250" alt="Home screen with balance card, budget bar and recent entries"> | <img src="docs/images/add.png" width="250" alt="Add screen with amount, categories and number pad"> | <img src="docs/images/history.png" width="250" alt="History screen with all entries and delete buttons"> |
+| <img src="docs/images/home.png" width="250" alt="Home screen with balance, set-balance button, owed total and budget bar"> | <img src="docs/images/add.png" width="250" alt="Add screen with amount, categories including a custom one, a note field and number pad"> | <img src="docs/images/lent.png" width="250" alt="Lent mode: amount, who owes you, and when to remind you"> |
+
+| Owed to you | Reports and export | History |
+|:---:|:---:|:---:|
+| <img src="docs/images/owed.png" width="250" alt="List of people who owe you money with Received buttons"> | <img src="docs/images/report.png" width="250" alt="Reports by week, month or year with a category breakdown and an export button"> | <img src="docs/images/history.png" width="250" alt="History screen with all entries and delete buttons"> |
 
 ### Home-screen widgets
 
@@ -23,18 +27,62 @@ The images below are renders of the app's design (same colours, fonts, layout an
 ### Logging money
 - **Fast entry:** type an amount on a large number pad, pick a category, tap save. Two taps from a widget.
 - **Expenses and income:** a toggle at the top of the Add screen switches between them.
-- **Categories:**
+- **Built-in categories:**
   - Expense: Food, Travel, Bills, Shop, Health, Fun, Rent, Other
   - Income: Salary, Freelance, Gift, Other
-- **Decimal amounts:** up to 2 decimal places, up to 8 digits. The amount grows or shrinks to fit the screen.
-- **Save button shows what you're saving**, for example `SAVE −₹450`, and stays disabled until the amount is above zero.
+- **Custom categories:** tap **+ NEW** in the category grid to add your own (up to 10 letters), for expenses or income. Long-press a custom category to remove it. Old entries keep the name.
+- **Notes:** add an optional note to any expense or income, such as "Lunch with team". It shows in History and in the Excel file.
+- **Decimal amounts:** up to 2 decimal places and 8 digits. The amount shrinks to fit.
+- **The save button shows what you're saving**, for example `SAVE −₹450`, and stays disabled until the amount is above zero.
+
+### Setting your balance
+Tap **✎ SET BALANCE** on the Home card and type the amount you actually have right now. Kharcha saves the difference as an "Adjust" entry, so your history still adds up. Adjustments are not counted as spending or income.
+
+### Paying for someone else (Lent)
+Choose **LENT** on the Add screen when you pay for someone and want the money back.
+- Type **any name** you like. Names you've used before appear as one-tap chips.
+- Pick when to be reminded: **Tomorrow**, **3 days**, **1 week**, or **no alert**.
+- Your balance drops straight away, and the amount shows up under **OWED TO YOU** on Home and in the **OWED** tab.
+- At **9 AM on the reminder day** you get a notification: "Collect your money: Rahul owes you ₹1,500". Tap it to open the Owed tab. If the money is still owed, it reminds you again every morning until you mark it received.
+- When your friend pays you back, tap **✓ RECEIVED**. The amount returns to your balance, the reminder stops, and the person moves to **Settled**.
+- Money lent is not counted as your own spending in budgets and reports.
+
+Android 13 and newer will ask for notification permission the first time you set a reminder. Reminders can arrive a little late if battery saver is on.
 
 ### Seeing where you stand
 - **Live balance** on the Home screen, always up to date.
 - **Today's spend** shown under the balance.
 - **Monthly budget bar:** fills as you spend this month. It turns red once you pass 85% of the budget. Tap it to change the budget (default ₹25,000).
-- **Recent entries:** the six latest on Home, with a **See all** link.
+- **Recent entries** on Home, with a **See all** link.
 - **History:** every entry, newest first, with dates shown as Today, Yesterday or `16 Dec`. Delete an entry with the ✕ button; the app asks you to confirm first.
+
+### Reports (week, month, year)
+The **REPORT** tab shows, for the current week, month or year:
+- total **spent**, **income** and **net**
+- a **category breakdown** with bars, biggest first
+- the **six previous periods** for comparison
+
+Weeks start on Monday.
+
+### Export to Excel
+Tap **EXPORT TO EXCEL** on the Report tab and choose where to save. You get one `.xlsx` file that opens in Excel, Google Sheets or LibreOffice, with these sheets:
+
+| Sheet | What's in it |
+|---|---|
+| Transactions | Every entry: date, time, type, category, note, amount, plus year, month and week columns for pivot tables |
+| Weekly | Income, spent and net for each week since your first entry |
+| Monthly | The same for each month |
+| Yearly | The same for each year |
+| By category | Spending per category for each month |
+| Owed | Everyone you lent to: amount, dates, reminder, and whether it was received |
+
+Amounts are real numbers, so you can sum and chart them.
+
+### Your data stays yours
+- All data is kept in a local database on your phone, and it is kept until you delete it or uninstall the app.
+- Android's own backup may restore it when you move to a new phone, but that isn't guaranteed. **Export to Excel regularly** if you want a copy you control.
+- No account, no sign-in, no ads, no tracking.
+- The app does not request the internet permission.
 
 ### Indian rupee formatting
 Amounts use lakh and crore grouping, for example ₹1,25,000.50. Money is stored as whole paise (₹1 = 100 paise), so there are no rounding errors.
@@ -51,11 +99,6 @@ Four widgets, so you can check your balance or log a spend without opening the a
 
 To add one: long-press an empty spot on the home screen, tap **Widgets**, find **Kharcha**, and drag it out.
 
-### Private and offline
-- All data is kept in a local database on your phone.
-- No account, no sign-in, no ads, no tracking.
-- The app does not request the internet permission.
-
 ## Design
 
 The look is dark neo-brutalist: near-black background, cream borders, hard offset shadows, a yellow accent, a wide heavy heading font (Unbounded) and a monospace body font (Space Mono). Red marks expenses and green marks income.
@@ -68,8 +111,10 @@ Android widgets cannot use custom fonts and clip anything drawn outside their bo
 |---|---|
 | Language | Kotlin |
 | UI | Jetpack Compose (Material 3 for dialogs) |
-| Storage | Room (SQLite) |
+| Storage | Room (SQLite), with a migration from version 1 to 2 |
 | Widgets | Jetpack Glance |
+| Reminders | WorkManager and notifications |
+| Excel export | A small built-in `.xlsx` writer (no extra library) |
 | Build | Gradle 8.13, Android Gradle Plugin 8.13, Kotlin 2.2.20, KSP |
 | Min / target SDK | 26 (Android 8.0) / 36 |
 
@@ -77,20 +122,27 @@ Android widgets cannot use custom fonts and clip anything drawn outside their bo
 
 ```
 app/src/main/java/com/kharcha/app/
-├── MainActivity.kt      Entry point; handles "open Add screen" requests from widgets
-├── MainVm.kt            ViewModel: transaction list, budget, add/remove
+├── MainActivity.kt      Entry point; handles "open Add / Owed screen" requests from widgets and notifications
+├── MainVm.kt            ViewModel: entries, loans, budget, custom categories, export
 ├── Money.kt             Rupee formatting and parsing (money is stored in paise)
 ├── data/
-│   ├── Db.kt            Room entity (Txn), DAO and database
-│   └── Repo.kt          Add/remove, budget, today/month totals, widget refresh
+│   ├── Db.kt            Room entities (Txn, Loan), DAOs, database and migration
+│   ├── Repo.kt          Add/remove, set balance, lend/receive, budget, totals, widget refresh
+│   ├── Report.kt        Week/month/year summaries and the sheets for the Excel file
+│   └── Xlsx.kt          Minimal .xlsx writer
+├── reminder/
+│   └── Reminders.kt     Scheduling and showing "collect your money" notifications
 ├── ui/
 │   ├── Theme.kt         Colours, fonts, hard-shadow modifier, yellow button
-│   └── Screens.kt       Home, Add, History, nav bar, budget dialog
+│   └── Screens.kt       Home, Add (with Lent), History, Owed, Reports, dialogs, nav bar
 └── widget/
     └── Widgets.kt       The four Glance widgets and their receivers
 app/src/main/res/        Fonts, launcher icon, widget size definitions
+app/src/test/            A test that writes a sample Excel file
 docs/                    README images and the HTML they are rendered from
 ```
+
+**How money is stored:** amounts are whole numbers of paise (₹1 = 100 paise). Negative means money out and positive means money in. Lent money, repayments and balance adjustments are stored as their own types so they don't count as spending or income.
 
 ## Build it
 
@@ -114,19 +166,20 @@ You need **JDK 17** and the **Android SDK** with platform 36 installed. Android 
 2. Open it from Files. When Android asks, allow installs from that app.
 3. If Play Protect warns about it, tap **More details**, then **Install anyway**. The warning appears because this is a debug build that isn't from the Play Store.
 
+To update, install the new APK over the old one. Your data is kept, as long as you build it on the same computer (the same debug signing key).
+
 ## Roadmap
 
 Ideas, roughly in order:
 
 - Separate accounts (cash, bank, wallet) with transfers
-- Notes on entries, and search
+- Search, and editing an existing entry
 - Recurring expenses and reminders
-- Charts and a category breakdown (Stats tab)
 - Budgets per category
-- Backup and restore, and CSV export
+- Import from an Excel or CSV file, and automatic backups
 - App lock (fingerprint or PIN)
 - Streaks and badges for logging every day
-- Preset amounts for the quick-add widget chips
+- Partial repayments for money you lent
 - Real device screenshots in this README
 - Release signing and a smaller release build
 
