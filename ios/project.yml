@@ -1,0 +1,93 @@
+name: Kharcha
+
+options:
+  bundleIdPrefix: com.kharcha
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.2.1"
+    CURRENT_PROJECT_VERSION: "3"
+
+targets:
+  Kharcha:
+    type: application
+    platform: iOS
+    sources:
+      - path: Kharcha
+      - path: Shared
+      - path: Resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kharcha.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_ENTITLEMENTS: Kharcha/Kharcha.entitlements
+    info:
+      path: Kharcha/Info.plist
+      properties:
+        CFBundleDisplayName: Kharcha
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        UIAppFonts: [space_mono_regular.ttf, space_mono_bold.ttf, unbounded.ttf]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.kharcha.app
+            CFBundleURLSchemes: [kharcha]
+    entitlements:
+      path: Kharcha/Kharcha.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.kharcha.app]
+    dependencies:
+      - target: KharchaWidgets
+        embed: true
+
+  KharchaWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: KharchaWidgets
+      - path: Shared
+      - path: Resources/Fonts
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kharcha.app.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_ENTITLEMENTS: KharchaWidgets/KharchaWidgets.entitlements
+        SKIP_INSTALL: "YES"
+    info:
+      path: KharchaWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Kharcha
+        UIAppFonts: [space_mono_regular.ttf, space_mono_bold.ttf, unbounded.ttf]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: KharchaWidgets/KharchaWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.kharcha.app]
+
+  KharchaTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: KharchaTests
+    dependencies:
+      - target: Kharcha
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  Kharcha:
+    build:
+      targets:
+        Kharcha: all
+        KharchaWidgets: all
+    test:
+      targets:
+        - KharchaTests
