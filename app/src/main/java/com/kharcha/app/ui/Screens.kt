@@ -6,9 +6,10 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,10 +50,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -160,14 +167,14 @@ fun KharchaApp(vm: MainVm, launch: Launch?, consume: () -> Unit) {
 @Composable
 private fun NavBar(current: String, go: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().height(64.dp).border(3.dp, Cream)) {
-        listOf("home" to "HOME", "history" to "HISTORY", "owed" to "OWED", "report" to "REPORT").forEach { (id, label) ->
+        listOf("home" to "Home", "history" to "History", "owed" to "Owed", "report" to "Report").forEach { (id, label) ->
             val on = current == id
             Box(
-                Modifier.weight(1f).fillMaxHeight().clickable { go(id) },
+                Modifier.weight(1f).fillMaxHeight().tap { go(id) },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(5.dp).background(if (on) Accent else Ink))
-                Mono(label, 12.sp, color = if (on) Cream else Muted, bold = true)
+                Mono(label, Type.small, color = if (on) Cream else Muted, bold = true)
             }
         }
     }
@@ -183,26 +190,29 @@ private fun dayLabel(ts: Long): String {
 }
 
 private fun shortDate(ts: Long): String = SimpleDateFormat("d MMM", Locale.ENGLISH).format(Date(ts))
+private fun timeOf(ts: Long): String = SimpleDateFormat("h:mm a", Locale.ENGLISH).format(Date(ts)).lowercase()
 
 @Composable
-private fun TxnRow(t: Txn, onDelete: (() -> Unit)? = null) {
+private fun TxnRow(t: Txn, sub: String, onDelete: (() -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        Modifier.fillMaxWidth().heightIn(min = 64.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(Modifier.weight(1f)) {
-            Mono(if (t.note.isBlank()) t.category else t.category + " · " + t.note, 15.sp, bold = true)
-            Mono(dayLabel(t.ts), 12.sp, color = Muted)
+            Mono(if (t.note.isBlank()) t.category else t.category + ", " + t.note, Type.body, bold = true)
+            Mono(sub, Type.small, color = Muted)
         }
         Mono(
-            (if (t.paise < 0) "−" else "+") + rupeesAbs(t.paise), 15.sp, bold = true,
+            (if (t.paise < 0) "−" else "+") + rupeesAbs(t.paise), Type.body, bold = true,
             color = if (t.paise < 0) Expense else Income,
         )
         if (onDelete != null) {
-            Box(Modifier.padding(start = 6.dp).size(44.dp).clickable { onDelete() }, contentAlignment = Alignment.Center) {
-                Mono("✕", 16.sp, color = Muted, bold = true)
-            }
+            Box(
+                Modifier.padding(start = 4.dp).size(48.dp).tap { onDelete() }
+                    .semantics { contentDescription = "Delete this entry" },
+                contentAlignment = Alignment.Center,
+            ) { CrossIcon(Muted) }
         }
     }
     Box(Modifier.fillMaxWidth().height(2.dp).background(Line))
@@ -225,9 +235,14 @@ private fun HomeScreen(
     val open = loans.filter { it.settledTs == null }
     val owed = open.sumOf { it.paise }
 
+    // The balance counts to its new value whenever an entry changes it.
+    val anim = remember { Animatable(balance.toFloat()) }
+    LaunchedEffect(balance) { anim.animateTo(balance.toFloat(), tween(450)) }
+    val shown = rupees(if (anim.isRunning) anim.value.toLong() else balance)
+
     LazyColumn(
         contentPadding = PaddingValues(20.dp, 16.dp, 20.dp, 24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -237,33 +252,40 @@ private fun HomeScreen(
                     }
                     Heading("Kharcha", 22.sp)
                 }
-                Mono(SimpleDateFormat("MMM yyyy", Locale.ENGLISH).format(Date()).uppercase(), 13.sp, color = Muted, bold = true)
+                Mono(SimpleDateFormat("MMM yyyy", Locale.ENGLISH).format(Date()), Type.small, color = Muted, bold = true)
             }
         }
         item {
             Box(Modifier.padding(end = 6.dp, bottom = 6.dp)) {
-                Column(Modifier.fillMaxWidth().nb(CardBg, Accent, 6.dp).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().nb(CardBg, Accent, 6.dp).padding(horizontal = 18.dp).padding(top = 6.dp, bottom = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Mono("BALANCE", 12.sp, color = Muted, bold = true)
-                        Box(Modifier.clickable { onBalance() }.padding(vertical = 6.dp, horizontal = 2.dp)) {
-                            Mono("✎ SET BALANCE", 12.sp, color = Accent, bold = true)
-                        }
+                        Mono("Balance", Type.small, color = Muted, bold = true)
+                        LinkText("Set balance", onBalance, size = Type.small)
                     }
-                    Heading(rupees(balance), if (rupees(balance).length > 9) 30.sp else 40.sp)
+                    Heading(shown, if (shown.length > 9) 30.sp else Type.display)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Mono("TODAY", 13.sp, color = Muted)
-                        Mono("−" + rupeesAbs(today), 13.sp, color = Expense, bold = true)
+                        Mono("Spent today", Type.body, color = Muted)
+                        Mono("−" + rupeesAbs(today), Type.body, color = Expense, bold = true)
                     }
                     if (owed > 0) {
-                        Row(Modifier.fillMaxWidth().clickable { onOwed() }, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Mono("OWED TO YOU →", 13.sp, color = Accent, bold = true)
-                            Mono(rupeesAbs(owed) + " · " + open.size + (if (open.size == 1) " person" else " people"), 13.sp, color = Accent, bold = true)
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).tap { onOwed() },
+                            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Mono("Owed to you", Type.body, color = Accent, bold = true, underline = true)
+                            Mono(rupeesAbs(owed) + " from " + open.size + (if (open.size == 1) " person" else " people"), Type.body, color = Accent, bold = true)
                         }
                     }
-                    Column(Modifier.clickable { onBudget() }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.tap { onBudget() }.semantics { contentDescription = "Change monthly budget" }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Mono("MONTH BUDGET ✎", 12.sp, color = Muted)
-                            Mono(rupeesAbs(month) + " / " + rupeesAbs(budget), 12.sp, color = Muted)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Mono("Budget", Type.small, color = Muted)
+                                Mono("Change", Type.small, color = Accent, bold = true, underline = true)
+                            }
+                            Mono(rupeesAbs(month) + " of " + rupeesAbs(budget), Type.small, color = Muted)
                         }
                         Box(Modifier.fillMaxWidth().height(16.dp).border(2.dp, Cream)) {
                             Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(if (frac > 0.85f) Expense else Accent))
@@ -272,15 +294,15 @@ private fun HomeScreen(
                 }
             }
         }
-        item { NbButton("+ ADD EXPENSE", onAdd, Modifier.fillMaxWidth()) }
+        item { NbButton("Add expense", onAdd, Modifier.fillMaxWidth()) }
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Heading("Recent", 14.sp)
-                Box(Modifier.clickable { onHistory() }.padding(vertical = 10.dp)) { Mono("SEE ALL →", 13.sp, color = Accent, bold = true) }
+                Heading("Recent", Type.section)
+                LinkText("See all", onHistory)
             }
         }
-        if (list.isEmpty()) item { Mono("Nothing yet. Tap + ADD EXPENSE to log your first one.", 13.sp, color = Muted) }
-        items(list.take(6), key = { it.id }) { TxnRow(it) }
+        if (list.isEmpty()) item { Mono("Nothing here yet. Tap Add expense to log your first one.", Type.body, color = Muted) }
+        items(list.take(6), key = { it.id }) { TxnRow(it, dayLabel(it.ts)) }
     }
 }
 
@@ -289,11 +311,26 @@ private fun HomeScreen(
 @Composable
 private fun HistoryScreen(list: List<Txn>, onDelete: (Txn) -> Unit) {
     var pending by remember { mutableStateOf<Txn?>(null) }
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(top = 20.dp)) {
-        Heading("History", 26.sp)
-        LazyColumn(Modifier.weight(1f).padding(top = 12.dp)) {
-            if (list.isEmpty()) item { Mono("No entries yet.", 13.sp, color = Muted) }
-            items(list, key = { it.id }) { t -> TxnRow(t) { pending = t } }
+    // Entries come newest first; group them by calendar day and show what was spent each day.
+    val groups = remember(list) {
+        val out = LinkedHashMap<String, MutableList<Txn>>()
+        list.forEach { t -> out.getOrPut(dayLabel(t.ts)) { mutableListOf() }.add(t) }
+        out
+    }
+    LazyColumn(
+        contentPadding = PaddingValues(20.dp, 20.dp, 20.dp, 24.dp),
+    ) {
+        item { Heading("History", Type.title, Modifier.padding(bottom = 8.dp)) }
+        if (list.isEmpty()) item { Mono("No entries yet.", Type.body, color = Muted) }
+        groups.forEach { (label, rows) ->
+            val spent = rows.filter { it.paise < 0 && it.category !in Cats.nonSpend }.sumOf { -it.paise }
+            item(key = "h$label") {
+                Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Mono(label, Type.small, color = Muted, bold = true)
+                    if (spent > 0) Mono("Spent " + rupeesAbs(spent), Type.small, color = Muted)
+                }
+            }
+            items(rows, key = { it.id }) { t -> TxnRow(t, timeOf(t.ts)) { pending = t } }
         }
     }
     pending?.let { t ->
@@ -301,8 +338,8 @@ private fun HistoryScreen(list: List<Txn>, onDelete: (Txn) -> Unit) {
             onDismissRequest = { pending = null },
             title = { Text("Delete this entry?") },
             text = { Text(t.category + "  " + rupees(t.paise)) },
-            confirmButton = { TextButton({ onDelete(t); pending = null }) { Text("DELETE") } },
-            dismissButton = { TextButton({ pending = null }) { Text("CANCEL") } },
+            confirmButton = { TextButton({ onDelete(t); pending = null }) { Text("Delete") } },
+            dismissButton = { TextButton({ pending = null }) { Text("Cancel") } },
         )
     }
 }
@@ -319,51 +356,51 @@ private fun OwedScreen(loans: List<Loan>, onReceived: (Loan) -> Unit) {
 
     LazyColumn(
         contentPadding = PaddingValues(20.dp, 20.dp, 20.dp, 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item { Heading("Owed to you", 26.sp) }
+        item { Heading("Owed to you", Type.title) }
         item {
             Box(Modifier.padding(end = 6.dp, bottom = 6.dp)) {
                 Column(Modifier.fillMaxWidth().nb(CardBg, Accent, 6.dp).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Mono("TOTAL TO COLLECT", 12.sp, color = Muted, bold = true)
+                    Mono("Total to collect", Type.small, color = Muted, bold = true)
                     Heading(rupees(total), 36.sp)
-                    Mono(open.size.toString() + (if (open.size == 1) " person" else " people"), 13.sp, color = Muted)
+                    Mono(open.size.toString() + (if (open.size == 1) " person" else " people"), Type.body, color = Muted)
                 }
             }
         }
         if (open.isEmpty()) {
-            item { Mono("Nobody owes you anything. When you pay for someone, choose LENT on the Add screen.", 13.sp, color = Muted) }
+            item { Mono("Nobody owes you anything. When you pay for someone, choose Lent on the Add screen.", Type.body, color = Muted) }
         }
         items(open, key = { "o" + it.id }) { l ->
             val overdue = l.dueTs != null && l.dueTs <= now
-            Column(Modifier.fillMaxWidth().nb(CardBg, null, border = 2.dp).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().nb(CardBg, null, border = 2.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Mono(l.name, 16.sp, bold = true, modifier = Modifier.weight(1f))
-                    Heading(rupees(l.paise), 16.sp)
+                    Mono(l.name, 17.sp, bold = true, modifier = Modifier.weight(1f))
+                    Heading(rupees(l.paise), Type.section)
                 }
                 Mono(
-                    "Lent " + shortDate(l.createdTs) + " · " + when {
-                        l.dueTs == null -> "no alert"
-                        overdue -> "was due " + shortDate(l.dueTs)
-                        else -> "alert " + shortDate(l.dueTs)
+                    "Lent " + shortDate(l.createdTs) + when {
+                        l.dueTs == null -> ", no reminder"
+                        overdue -> ", was due " + shortDate(l.dueTs)
+                        else -> ", reminder " + shortDate(l.dueTs)
                     },
-                    12.sp, color = if (overdue) Expense else Muted,
+                    Type.small, color = if (overdue) Expense else Muted,
                 )
                 Box(
-                    Modifier.fillMaxWidth().height(44.dp).nb(Accent, null, border = 2.dp).clickable { pending = l },
+                    Modifier.fillMaxWidth().height(48.dp).nb(Accent, null, border = 2.dp).tap { pending = l },
                     contentAlignment = Alignment.Center,
-                ) { Mono("✓ RECEIVED", 13.sp, color = Ink, bold = true) }
+                ) { Mono("Mark as received", Type.body, color = Ink, bold = true) }
             }
         }
         if (done.isNotEmpty()) {
-            item { Heading("Settled", 14.sp) }
+            item { Heading("Settled", Type.section, Modifier.padding(top = 8.dp)) }
             items(done, key = { "d" + it.id }) { l ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
-                        Mono(l.name, 14.sp, color = Muted, bold = true)
-                        Mono("Received " + shortDate(l.settledTs ?: l.createdTs), 12.sp, color = Muted)
+                        Mono(l.name, Type.body, color = Muted, bold = true)
+                        Mono("Received " + shortDate(l.settledTs ?: l.createdTs), Type.small, color = Muted)
                     }
-                    Mono(rupees(l.paise), 14.sp, color = Muted)
+                    Mono(rupees(l.paise), Type.body, color = Muted)
                 }
             }
         }
@@ -373,9 +410,9 @@ private fun OwedScreen(loans: List<Loan>, onReceived: (Loan) -> Unit) {
         AlertDialog(
             onDismissRequest = { pending = null },
             title = { Text("Money received?") },
-            text = { Text(l.name + " paid you back " + rupees(l.paise) + ". It will be added back to your balance and the alert will stop.") },
-            confirmButton = { TextButton({ onReceived(l); pending = null }) { Text("YES, RECEIVED") } },
-            dismissButton = { TextButton({ pending = null }) { Text("NOT YET") } },
+            text = { Text(l.name + " paid you back " + rupees(l.paise) + ". It will be added back to your balance and the reminder will stop.") },
+            confirmButton = { TextButton({ onReceived(l); pending = null }) { Text("Yes, received") } },
+            dismissButton = { TextButton({ pending = null }) { Text("Not yet") } },
         )
     }
 }
@@ -393,62 +430,62 @@ private fun ReportScreen(list: List<Txn>, onExport: () -> Unit) {
 
     LazyColumn(
         contentPadding = PaddingValues(20.dp, 20.dp, 20.dp, 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        item { Heading("Reports", 26.sp) }
+        item { Heading("Reports", Type.title) }
         item {
             Row(Modifier.border(3.dp, Cream)) {
                 Period.entries.forEach { x ->
                     val on = x == p
                     Box(
-                        Modifier.weight(1f).height(42.dp).background(if (on) Cream else Ink).clickable { period = x.name },
+                        Modifier.weight(1f).height(48.dp).background(if (on) Cream else Ink).tap { period = x.name },
                         contentAlignment = Alignment.Center,
-                    ) { Mono(x.label, 13.sp, color = if (on) Ink else Cream, bold = true) }
+                    ) { Mono(x.label, Type.body, color = if (on) Ink else Cream, bold = true) }
                 }
             }
         }
         item {
             Box(Modifier.padding(end = 6.dp, bottom = 6.dp)) {
                 Column(Modifier.fillMaxWidth().nb(CardBg, Accent, 6.dp).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Mono(cur.label.uppercase(), 12.sp, color = Muted, bold = true)
-                    Mono("SPENT", 12.sp, color = Muted)
+                    Mono(cur.label, Type.small, color = Muted, bold = true)
                     Heading(rupees(cur.spent), if (rupees(cur.spent).length > 9) 28.sp else 36.sp)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Mono("INCOME", 13.sp, color = Muted)
-                        Mono("+" + rupeesAbs(cur.income), 13.sp, color = Income, bold = true)
+                    Mono("spent", Type.small, color = Muted)
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Mono("Income", Type.body, color = Muted)
+                        Mono("+" + rupeesAbs(cur.income), Type.body, color = Income, bold = true)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Mono("NET", 13.sp, color = Muted)
-                        Mono((if (cur.net < 0) "−" else "+") + rupeesAbs(cur.net), 13.sp, color = if (cur.net < 0) Expense else Income, bold = true)
+                        Mono("Net", Type.body, color = Muted)
+                        Mono((if (cur.net < 0) "−" else "+") + rupeesAbs(cur.net), Type.body, color = if (cur.net < 0) Expense else Income, bold = true)
                     }
                 }
             }
         }
-        item { Heading("Where it went", 14.sp) }
-        if (cats.isEmpty()) item { Mono("No spending in this period yet.", 13.sp, color = Muted) }
+        item { Heading("Where it went", Type.section) }
+        if (cats.isEmpty()) item { Mono("No spending in this period yet.", Type.body, color = Muted) }
         items(cats, key = { "c" + it.first }) { (name, amt) ->
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Mono(name, 13.sp, bold = true)
-                    Mono(rupeesAbs(amt), 13.sp, bold = true)
+                    Mono(name, Type.body, bold = true)
+                    Mono(rupeesAbs(amt), Type.body, bold = true)
                 }
                 Box(Modifier.fillMaxWidth().height(12.dp).border(2.dp, Cream)) {
                     Box(Modifier.fillMaxWidth(amt.toFloat() / maxCat).fillMaxHeight().background(Accent))
                 }
             }
         }
-        item { Heading("Earlier", 14.sp) }
+        item { Heading("Earlier", Type.section) }
         items(past, key = { "p" + it.from }) { s ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Mono(s.label, 13.sp, color = Muted)
-                Mono(rupeesAbs(s.spent), 13.sp, bold = true)
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Mono(s.label, Type.body, color = Muted)
+                Mono(rupeesAbs(s.spent), Type.body, bold = true)
             }
             Box(Modifier.fillMaxWidth().height(2.dp).background(Line))
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                NbButton("EXPORT TO EXCEL", onExport, Modifier.fillMaxWidth())
-                Mono("Saves an .xlsx file with every entry, plus weekly, monthly and yearly totals, category totals and who owes you.", 12.sp, color = Muted)
+                NbButton("Export to Excel", onExport, Modifier.fillMaxWidth())
+                Mono("Saves an .xlsx file with every entry, weekly, monthly and yearly totals, category totals, and who owes you.", Type.small, color = Muted)
             }
         }
     }
@@ -459,20 +496,20 @@ private fun ReportScreen(list: List<Txn>, onExport: () -> Unit) {
 @Composable
 private fun CatChip(label: String, on: Boolean, modifier: Modifier, onTap: () -> Unit, onLong: (() -> Unit)? = null) {
     Box(
-        modifier.height(44.dp).nb(if (on) Cream else CardBg, null, border = 2.dp)
+        modifier.height(48.dp).nb(if (on) Cream else CardBg, null, border = 2.dp)
             .pointerInput(label) { detectTapGestures(onLongPress = { onLong?.invoke() }, onTap = { onTap() }) },
         contentAlignment = Alignment.Center,
-    ) { Mono(label.uppercase(), 11.sp, color = if (on) Ink else Cream, bold = true) }
+    ) { Mono(label, Type.chip, color = if (on) Ink else Cream, bold = true) }
 }
 
 @Composable
-private fun NbField(value: String, onChange: (String) -> Unit, hint: String, caps: KeyboardCapitalization, focus: androidx.compose.ui.focus.FocusManager) {
+private fun NbField(value: String, onChange: (String) -> Unit, hint: String, caps: KeyboardCapitalization, focus: FocusManager) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
-        placeholder = { Mono(hint, 14.sp, color = Muted) },
+        placeholder = { Mono(hint, Type.body, color = Muted) },
         textStyle = TextStyle(fontFamily = Mono, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Cream),
         shape = RectangleShape,
         keyboardOptions = KeyboardOptions(capitalization = caps, imeAction = ImeAction.Done),
@@ -507,6 +544,7 @@ private fun AddScreen(
     var newName by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf<String?>(null) }
     val focus = LocalFocusManager.current
+    val haptic = LocalHapticFeedback.current
 
     val typeKey = if (mode == "inc") "inc" else "exp"
     val custom = if (mode == "inc") customInc else customExp
@@ -515,9 +553,10 @@ private fun AddScreen(
     val canSave = paise > 0 && (mode != "lent" || who.isNotBlank())
 
     fun press(k: String) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         var a = amt
         when (k) {
-            "DEL" -> a = a.dropLast(1)
+            "Del" -> a = a.dropLast(1)
             "." -> if ('.' !in a) a = (a.ifEmpty { "0" }) + "."
             else -> a = if (a == "0") k else a + k
         }
@@ -529,35 +568,33 @@ private fun AddScreen(
 
     val shown = groupedInput(amt)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val fixed = when (mode) { "lent" -> 700.dp; else -> 630.dp + (if (cats.size >= 8) 52.dp * ((cats.size + 1) / 4 - 1) else 0.dp) }
+        val fixed = when (mode) { "lent" -> 730.dp; else -> 660.dp + (if (cats.size >= 8) 56.dp * ((cats.size + 1) / 4 - 1) else 0.dp) }
         val amountH = if (maxHeight - fixed > 90.dp) maxHeight - fixed else 90.dp
 
         Column(
             Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 20.dp),
+                .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Box(Modifier.height(44.dp).clickable { onBack() }.padding(end = 8.dp), contentAlignment = Alignment.CenterStart) {
-                    Mono("← BACK", 14.sp, bold = true)
-                }
+                LinkText("Back", onBack)
                 Row(Modifier.border(3.dp, Cream)) {
-                    listOf("exp" to "EXPENSE", "inc" to "INCOME", "lent" to "LENT").forEach { (m, label) ->
+                    listOf("exp" to "Expense", "inc" to "Income", "lent" to "Lent").forEach { (m, label) ->
                         val on = mode == m
                         Box(
-                            Modifier.height(40.dp).background(if (on) Cream else Ink).clickable {
+                            Modifier.height(44.dp).background(if (on) Cream else Ink).tap {
                                 mode = m
                                 if (m == "exp") cat = "Food"
                                 if (m == "inc") cat = "Salary"
-                            }.padding(horizontal = 10.dp),
+                            }.padding(horizontal = 11.dp),
                             contentAlignment = Alignment.Center,
-                        ) { Mono(label, 12.sp, color = if (on) Ink else Cream, bold = true) }
+                        ) { Mono(label, Type.chip, color = if (on) Ink else Cream, bold = true) }
                     }
                 }
             }
 
             Column(Modifier.fillMaxWidth().height(amountH), verticalArrangement = Arrangement.Bottom) {
-                Mono(if (mode == "lent") "YOU PAID FOR SOMEONE" else "AMOUNT", 12.sp, color = Muted, bold = true)
+                Mono(if (mode == "lent") "You paid for someone" else "Amount", Type.small, color = Muted, bold = true)
                 Heading(
                     "₹$shown",
                     when { shown.length <= 6 -> 52.sp; shown.length <= 8 -> 42.sp; else -> 32.sp },
@@ -567,30 +604,28 @@ private fun AddScreen(
 
             if (mode == "lent") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Mono("WHO OWES YOU?", 12.sp, color = Muted, bold = true)
-                    NbField(who, { if (it.length <= 24) who = it }, "Type a name, e.g. Rahul", KeyboardCapitalization.Words, focus)
+                    Mono("Who owes you", Type.small, color = Muted, bold = true)
+                    NbField(who, { if (it.length <= 24) who = it }, "Name, e.g. Rahul", KeyboardCapitalization.Words, focus)
                     if (names.isNotEmpty()) {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            names.forEach { n ->
-                                CatChip(n, who == n, Modifier.width(96.dp), { who = n })
-                            }
+                            names.forEach { n -> CatChip(n, who == n, Modifier.width(96.dp), { who = n }) }
                         }
                     }
-                    Mono("REMIND ME TO ASK", 12.sp, color = Muted, bold = true)
+                    Mono("Remind me", Type.small, color = Muted, bold = true, modifier = Modifier.padding(top = 4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf<Pair<String, Int?>>("TOMORROW" to 1, "3 DAYS" to 3, "1 WEEK" to 7, "NO ALERT" to null).forEach { (label, d) ->
+                        listOf<Pair<String, Int?>>("Tomorrow" to 1, "In 3 days" to 3, "In 1 week" to 7, "Never" to null).forEach { (label, d) ->
                             CatChip(label, days == d, Modifier.weight(1f), { days = d })
                         }
                     }
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Mono("CATEGORY", 12.sp, color = Muted, bold = true)
+                    Mono("Category", Type.small, color = Muted, bold = true)
                     val builtInCount = (if (mode == "inc") Cats.income else Cats.expense).size
-                    (cats + "+ NEW").chunked(4).forEach { row ->
+                    (cats + "+ New").chunked(4).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             row.forEach { c ->
-                                val isNew = c == "+ NEW"
+                                val isNew = c == "+ New"
                                 val isCustom = !isNew && cats.indexOf(c) >= builtInCount
                                 CatChip(
                                     c, !isNew && c == cat, Modifier.weight(1f),
@@ -606,24 +641,19 @@ private fun AddScreen(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf(".", "0", "DEL")).forEach { row ->
+                listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf(".", "0", "Del")).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { k ->
-                            Box(
-                                Modifier.weight(1f).height(54.dp).nb(CardBg, null, border = 2.dp).clickable { press(k) },
-                                contentAlignment = Alignment.Center,
-                            ) { Mono(k, if (k == "DEL") 16.sp else 20.sp, bold = true) }
-                        }
+                        row.forEach { k -> NbKey(k, Modifier.weight(1f)) { press(k) } }
                     }
                 }
             }
 
             NbButton(
                 when {
-                    paise <= 0 -> when (mode) { "inc" -> "SAVE INCOME"; "lent" -> "SAVE LENT"; else -> "SAVE EXPENSE" }
-                    mode == "lent" -> "LEND " + rupees(paise)
-                    mode == "inc" -> "SAVE +" + rupees(paise)
-                    else -> "SAVE −" + rupees(paise)
+                    paise <= 0 -> when (mode) { "inc" -> "Save income"; "lent" -> "Lend"; else -> "Save expense" }
+                    mode == "lent" -> "Lend " + rupees(paise)
+                    mode == "inc" -> "Save +" + rupees(paise)
+                    else -> "Save −" + rupees(paise)
                 },
                 {
                     focus.clearFocus()
@@ -648,7 +678,7 @@ private fun AddScreen(
                     value = newName,
                     onValueChange = { if (it.length <= 10) newName = it },
                     singleLine = true,
-                    placeholder = { Text("e.g. Pets (max 10 letters)") },
+                    placeholder = { Text("e.g. Pets (up to 10 letters)") },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 )
             },
@@ -657,9 +687,9 @@ private fun AddScreen(
                     val n = newName.trim()
                     if (n.isNotEmpty()) { onAddCat(typeKey, n); cat = n }
                     showNew = false
-                }) { Text("ADD") }
+                }) { Text("Add") }
             },
-            dismissButton = { TextButton({ showNew = false }) { Text("CANCEL") } },
+            dismissButton = { TextButton({ showNew = false }) { Text("Cancel") } },
         )
     }
     removing?.let { r ->
@@ -667,8 +697,8 @@ private fun AddScreen(
             onDismissRequest = { removing = null },
             title = { Text("Remove \"$r\"?") },
             text = { Text("Entries already saved under it keep the name.") },
-            confirmButton = { TextButton({ onRemoveCat(typeKey, r); if (cat == r) cat = "Other"; removing = null }) { Text("REMOVE") } },
-            dismissButton = { TextButton({ removing = null }) { Text("KEEP") } },
+            confirmButton = { TextButton({ onRemoveCat(typeKey, r); if (cat == r) cat = "Other"; removing = null }) { Text("Remove") } },
+            dismissButton = { TextButton({ removing = null }) { Text("Keep") } },
         )
     }
 }
@@ -689,8 +719,8 @@ private fun BudgetDialog(current: Long, onDismiss: () -> Unit, onSave: (Long) ->
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
         },
-        confirmButton = { TextButton({ onSave(parsePaise(text.ifEmpty { "0" })) }) { Text("SAVE") } },
-        dismissButton = { TextButton(onDismiss) { Text("CANCEL") } },
+        confirmButton = { TextButton({ onSave(parsePaise(text.ifEmpty { "0" })) }) { Text("Save") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -714,8 +744,8 @@ private fun BalanceDialog(current: Long, onDismiss: () -> Unit, onSave: (Long) -
             }
         },
         confirmButton = {
-            TextButton({ if (value != null) onSave(value.movePointRight(2).toLong()) }, enabled = value != null) { Text("SAVE") }
+            TextButton({ if (value != null) onSave(value.movePointRight(2).toLong()) }, enabled = value != null) { Text("Save") }
         },
-        dismissButton = { TextButton(onDismiss) { Text("CANCEL") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
 }

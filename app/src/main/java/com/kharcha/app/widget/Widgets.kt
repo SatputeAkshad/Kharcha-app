@@ -94,7 +94,7 @@ private fun Pill(label: String, bg: Color, fg: Color, modifier: GlanceModifier, 
         Box(
             GlanceModifier.fillMaxSize().background(ColorProvider(bg)).cornerRadius(10.dp),
             contentAlignment = Alignment.Center,
-        ) { Text(label, style = txt(12, fg)) }
+        ) { Text(label, style = txt(13, fg)) }
     }
 }
 
@@ -105,11 +105,11 @@ class BalanceWidget : GlanceAppWidget() {
         provideContent {
             Frame(GlanceModifier.fillMaxSize().clickable(actionStartActivity(openIntent(context)))) {
                 Column(GlanceModifier.fillMaxSize()) {
-                    Text("BALANCE", style = txt(11, Muted))
+                    Text("Balance", style = txt(12, Muted))
                     Spacer(GlanceModifier.defaultWeight())
                     Text(rupees(s.balance), style = txt(if (rupees(s.balance).length > 8) 17 else 21, Cream))
                     Spacer(GlanceModifier.height(6.dp))
-                    Text("−" + rupeesAbs(s.today) + " today", style = txt(11, Expense))
+                    Text("−" + rupeesAbs(s.today) + " today", style = txt(12, Expense))
                 }
             }
         }
@@ -124,7 +124,7 @@ class AddWidget : GlanceAppWidget() {
             Frame(GlanceModifier.fillMaxSize().clickable(actionStartActivity(addIntent(context, "exp"))), bg = Accent) {
                 Column(GlanceModifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalAlignment = Alignment.CenterVertically) {
                     Text("+", style = txt(48, Ink))
-                    Text("ADD", style = txt(14, Ink))
+                    Text("Add", style = txt(15, Ink))
                 }
             }
         }
@@ -142,9 +142,9 @@ class DashboardWidget : GlanceAppWidget() {
             Frame(GlanceModifier.fillMaxSize().clickable(actionStartActivity(openIntent(context)))) {
                 Column(GlanceModifier.fillMaxSize()) {
                     Row(GlanceModifier.fillMaxWidth()) {
-                        Text("BALANCE", style = txt(11, Muted))
+                        Text("Balance", style = txt(12, Muted))
                         Spacer(GlanceModifier.defaultWeight())
-                        Text(SimpleDateFormat("MMM", Locale.ENGLISH).format(Date()).uppercase() + " · $pct% OF BUDGET", style = txt(11, Muted))
+                        Text(SimpleDateFormat("MMM", Locale.ENGLISH).format(Date()) + ", $pct% of budget", style = txt(12, Muted))
                     }
                     Spacer(GlanceModifier.defaultWeight())
                     Text(rupees(s.balance), style = txt(28, Cream))
@@ -157,9 +157,9 @@ class DashboardWidget : GlanceAppWidget() {
                     )
                     Spacer(GlanceModifier.defaultWeight())
                     Row(GlanceModifier.fillMaxWidth()) {
-                        Pill("− EXPENSE", Accent, Ink, GlanceModifier.defaultWeight(), addIntent(context, "exp"))
+                        Pill("Expense", Accent, Ink, GlanceModifier.defaultWeight(), addIntent(context, "exp"))
                         Spacer(GlanceModifier.width(8.dp))
-                        Pill("+ INCOME", Cream, Ink, GlanceModifier.defaultWeight(), addIntent(context, "inc"))
+                        Pill("Income", Cream, Ink, GlanceModifier.defaultWeight(), addIntent(context, "inc"))
                     }
                 }
             }
@@ -174,11 +174,11 @@ class QuickWidget : GlanceAppWidget() {
         provideContent {
             Frame(GlanceModifier.fillMaxSize()) {
                 Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    Pill("FOOD", CardBg, Cream, GlanceModifier.defaultWeight(), addIntent(context, "exp", "Food"))
+                    Pill("Food", CardBg, Cream, GlanceModifier.defaultWeight(), addIntent(context, "exp", "Food"))
                     Spacer(GlanceModifier.width(6.dp))
-                    Pill("TRAVEL", CardBg, Cream, GlanceModifier.defaultWeight(), addIntent(context, "exp", "Travel"))
+                    Pill("Travel", CardBg, Cream, GlanceModifier.defaultWeight(), addIntent(context, "exp", "Travel"))
                     Spacer(GlanceModifier.width(6.dp))
-                    Pill("SHOP", CardBg, Cream, GlanceModifier.defaultWeight(), addIntent(context, "exp", "Shop"))
+                    Pill("Shop", CardBg, Cream, GlanceModifier.defaultWeight(), addIntent(context, "exp", "Shop"))
                     Spacer(GlanceModifier.width(6.dp))
                     Pill("+", Accent, Ink, GlanceModifier.width(46.dp), addIntent(context, "exp"))
                 }

@@ -4,7 +4,7 @@ A fast, private expense tracker for Android, with home-screen widgets and a dark
 
 *Kharcha* (खर्चा) is Hindi for "expense". Everything is stored on your phone. There is no account, no ads, and the app never asks for internet access.
 
-> **Status:** version 0.2.0. It builds and has been installed and tried on a Pixel 10a, but it is still early. Expect rough edges.
+> **Status:** version 0.2.1. It builds and has been installed and tried on a Pixel 10a, but it is still early. Expect rough edges.
 
 ## Screenshots
 
@@ -25,26 +25,26 @@ The images below are renders of the app's design (same colours, fonts, layout an
 ## Features
 
 ### Logging money
-- **Fast entry:** type an amount on a large number pad, pick a category, tap save. Two taps from a widget.
+- **Fast entry:** type an amount on a large number pad, pick a category, tap save. Two taps from a widget. Each key flashes yellow and gives a small haptic tick when pressed.
 - **Expenses and income:** a toggle at the top of the Add screen switches between them.
 - **Built-in categories:**
   - Expense: Food, Travel, Bills, Shop, Health, Fun, Rent, Other
   - Income: Salary, Freelance, Gift, Other
-- **Custom categories:** tap **+ NEW** in the category grid to add your own (up to 10 letters), for expenses or income. Long-press a custom category to remove it. Old entries keep the name.
+- **Custom categories:** tap **+ New** in the category grid to add your own (up to 10 letters), for expenses or income. Long-press a custom category to remove it. Old entries keep the name.
 - **Notes:** add an optional note to any expense or income, such as "Lunch with team". It shows in History and in the Excel file.
 - **Decimal amounts:** up to 2 decimal places and 8 digits. The amount shrinks to fit.
 - **The save button shows what you're saving**, for example `SAVE −₹450`, and stays disabled until the amount is above zero.
 
 ### Setting your balance
-Tap **✎ SET BALANCE** on the Home card and type the amount you actually have right now. Kharcha saves the difference as an "Adjust" entry, so your history still adds up. Adjustments are not counted as spending or income.
+Tap **Set balance** on the Home card and type the amount you actually have right now. Kharcha saves the difference as an "Adjust" entry, so your history still adds up. Adjustments are not counted as spending or income.
 
 ### Paying for someone else (Lent)
-Choose **LENT** on the Add screen when you pay for someone and want the money back.
+Choose **Lent** on the Add screen when you pay for someone and want the money back.
 - Type **any name** you like. Names you've used before appear as one-tap chips.
-- Pick when to be reminded: **Tomorrow**, **3 days**, **1 week**, or **no alert**.
-- Your balance drops straight away, and the amount shows up under **OWED TO YOU** on Home and in the **OWED** tab.
+- Pick when to be reminded: **Tomorrow**, **In 3 days**, **In 1 week**, or **Never**.
+- Your balance drops straight away, and the amount shows up under **Owed to you** on Home and in the **Owed** tab.
 - At **9 AM on the reminder day** you get a notification: "Collect your money: Rahul owes you ₹1,500". Tap it to open the Owed tab. If the money is still owed, it reminds you again every morning until you mark it received.
-- When your friend pays you back, tap **✓ RECEIVED**. The amount returns to your balance, the reminder stops, and the person moves to **Settled**.
+- When your friend pays you back, tap **Mark as received**. The amount returns to your balance, the reminder stops, and the person moves to **Settled**.
 - Money lent is not counted as your own spending in budgets and reports.
 
 Android 13 and newer will ask for notification permission the first time you set a reminder. Reminders can arrive a little late if battery saver is on.
@@ -52,12 +52,12 @@ Android 13 and newer will ask for notification permission the first time you set
 ### Seeing where you stand
 - **Live balance** on the Home screen, always up to date.
 - **Today's spend** shown under the balance.
-- **Monthly budget bar:** fills as you spend this month. It turns red once you pass 85% of the budget. Tap it to change the budget (default ₹25,000).
+- **Budget bar:** fills as you spend this month. It turns red once you pass 85% of the budget. Tap it to change the budget (default ₹25,000).
 - **Recent entries** on Home, with a **See all** link.
-- **History:** every entry, newest first, with dates shown as Today, Yesterday or `16 Dec`. Delete an entry with the ✕ button; the app asks you to confirm first.
+- **History:** every entry, newest first, grouped by day (Today, Yesterday, `16 Dec`) with what you spent that day and the time of each entry. Delete an entry with the ✕ button; the app asks you to confirm first.
 
 ### Reports (week, month, year)
-The **REPORT** tab shows, for the current week, month or year:
+The **Report** tab shows, for the current week, month or year:
 - total **spent**, **income** and **net**
 - a **category breakdown** with bars, biggest first
 - the **six previous periods** for comparison
@@ -65,7 +65,7 @@ The **REPORT** tab shows, for the current week, month or year:
 Weeks start on Monday.
 
 ### Export to Excel
-Tap **EXPORT TO EXCEL** on the Report tab and choose where to save. You get one `.xlsx` file that opens in Excel, Google Sheets or LibreOffice, with these sheets:
+Tap **Export to Excel** on the Report tab and choose where to save. You get one `.xlsx` file that opens in Excel, Google Sheets or LibreOffice, with these sheets:
 
 | Sheet | What's in it |
 |---|---|
@@ -94,7 +94,7 @@ Four widgets, so you can check your balance or log a spend without opening the a
 |---|---|---|
 | Balance | 2×2 | Balance and today's spend. Tap to open the app. |
 | Add | 2×2 | A big **+**. Tap to open the Add screen with the number pad ready. |
-| Dashboard | 4×2 | Balance, month-budget bar, and **− Expense** / **+ Income** buttons that open the Add screen. |
+| Dashboard | 4×2 | Balance, month-budget bar, and **Expense** / **Income** buttons that open the Add screen. |
 | Quick add | 4×1 | **Food**, **Travel**, **Shop** and **+** chips. Each opens the Add screen with that category already picked. |
 
 To add one: long-press an empty spot on the home screen, tap **Widgets**, find **Kharcha**, and drag it out.
@@ -102,6 +102,14 @@ To add one: long-press an empty spot on the home screen, tap **Widgets**, find *
 ## Design
 
 The look is dark neo-brutalist: near-black background, cream borders, hard offset shadows, a yellow accent, a wide heavy heading font (Unbounded) and a monospace body font (Space Mono). Red marks expenses and green marks income.
+
+How the interface is put together:
+- **Plain, sentence-case words.** Labels read like "Spent today", "Set balance" and "Mark as received", with the same name for an action everywhere it appears.
+- **One type scale.** The balance is the biggest thing on screen, then screen titles, section headings, body text and captions. Nothing is smaller than 12sp.
+- **Links look like links.** Anything you can tap that isn't a button is yellow and underlined.
+- **Big touch targets.** Buttons, tabs, list actions and chips are at least 48dp tall, and tappable parts announce themselves as buttons to screen readers.
+- **Motion only when you act.** Buttons press into their shadow, keypad keys flash yellow, and the balance counts to its new value when an entry changes it. Nothing moves on its own. Animations follow Android's "remove animations" setting.
+- **History is grouped by day**, with a daily spending total, so a long list stays readable.
 
 Android widgets cannot use custom fonts and clip anything drawn outside their bounds, so the widgets use a plain monospace font and a flat cream border with a yellow inner edge instead of a hard shadow.
 

@@ -7,9 +7,9 @@ import java.util.Date
 import java.util.Locale
 
 enum class Period(val label: String, val unit: Int) {
-    WEEK("WEEK", Calendar.WEEK_OF_YEAR),
-    MONTH("MONTH", Calendar.MONTH),
-    YEAR("YEAR", Calendar.YEAR),
+    WEEK("Week", Calendar.WEEK_OF_YEAR),
+    MONTH("Month", Calendar.MONTH),
+    YEAR("Year", Calendar.YEAR),
 }
 
 data class Summary(val label: String, val from: Long, val to: Long, val income: Long, val spent: Long) {
