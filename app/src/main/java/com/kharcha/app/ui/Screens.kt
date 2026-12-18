@@ -1,4 +1,4 @@
-﻿package com.kharcha.app.ui
+package com.kharcha.app.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -192,16 +192,16 @@ private fun TxnRow(t: Txn, onDelete: (() -> Unit)? = null) {
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(Modifier.weight(1f)) {
-            Mono(if (t.note.isBlank()) t.category else t.category + " Â· " + t.note, 15.sp, bold = true)
+            Mono(if (t.note.isBlank()) t.category else t.category + " · " + t.note, 15.sp, bold = true)
             Mono(dayLabel(t.ts), 12.sp, color = Muted)
         }
         Mono(
-            (if (t.paise < 0) "âˆ’" else "+") + rupeesAbs(t.paise), 15.sp, bold = true,
+            (if (t.paise < 0) "−" else "+") + rupeesAbs(t.paise), 15.sp, bold = true,
             color = if (t.paise < 0) Expense else Income,
         )
         if (onDelete != null) {
             Box(Modifier.padding(start = 6.dp).size(44.dp).clickable { onDelete() }, contentAlignment = Alignment.Center) {
-                Mono("âœ•", 16.sp, color = Muted, bold = true)
+                Mono("✕", 16.sp, color = Muted, bold = true)
             }
         }
     }
@@ -233,7 +233,7 @@ private fun HomeScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.size(34.dp).nb(Accent, Cream, 3.dp), contentAlignment = Alignment.Center) {
-                        Heading("â‚¹", 16.sp, color = Ink)
+                        Heading("₹", 16.sp, color = Ink)
                     }
                     Heading("Kharcha", 22.sp)
                 }
@@ -246,23 +246,23 @@ private fun HomeScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Mono("BALANCE", 12.sp, color = Muted, bold = true)
                         Box(Modifier.clickable { onBalance() }.padding(vertical = 6.dp, horizontal = 2.dp)) {
-                            Mono("âœŽ SET BALANCE", 12.sp, color = Accent, bold = true)
+                            Mono("✎ SET BALANCE", 12.sp, color = Accent, bold = true)
                         }
                     }
                     Heading(rupees(balance), if (rupees(balance).length > 9) 30.sp else 40.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Mono("TODAY", 13.sp, color = Muted)
-                        Mono("âˆ’" + rupeesAbs(today), 13.sp, color = Expense, bold = true)
+                        Mono("−" + rupeesAbs(today), 13.sp, color = Expense, bold = true)
                     }
                     if (owed > 0) {
                         Row(Modifier.fillMaxWidth().clickable { onOwed() }, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Mono("OWED TO YOU â†’", 13.sp, color = Accent, bold = true)
-                            Mono(rupeesAbs(owed) + " Â· " + open.size + (if (open.size == 1) " person" else " people"), 13.sp, color = Accent, bold = true)
+                            Mono("OWED TO YOU →", 13.sp, color = Accent, bold = true)
+                            Mono(rupeesAbs(owed) + " · " + open.size + (if (open.size == 1) " person" else " people"), 13.sp, color = Accent, bold = true)
                         }
                     }
                     Column(Modifier.clickable { onBudget() }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Mono("MONTH BUDGET âœŽ", 12.sp, color = Muted)
+                            Mono("MONTH BUDGET ✎", 12.sp, color = Muted)
                             Mono(rupeesAbs(month) + " / " + rupeesAbs(budget), 12.sp, color = Muted)
                         }
                         Box(Modifier.fillMaxWidth().height(16.dp).border(2.dp, Cream)) {
@@ -276,7 +276,7 @@ private fun HomeScreen(
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Heading("Recent", 14.sp)
-                Box(Modifier.clickable { onHistory() }.padding(vertical = 10.dp)) { Mono("SEE ALL â†’", 13.sp, color = Accent, bold = true) }
+                Box(Modifier.clickable { onHistory() }.padding(vertical = 10.dp)) { Mono("SEE ALL →", 13.sp, color = Accent, bold = true) }
             }
         }
         if (list.isEmpty()) item { Mono("Nothing yet. Tap + ADD EXPENSE to log your first one.", 13.sp, color = Muted) }
@@ -342,7 +342,7 @@ private fun OwedScreen(loans: List<Loan>, onReceived: (Loan) -> Unit) {
                     Heading(rupees(l.paise), 16.sp)
                 }
                 Mono(
-                    "Lent " + shortDate(l.createdTs) + " Â· " + when {
+                    "Lent " + shortDate(l.createdTs) + " · " + when {
                         l.dueTs == null -> "no alert"
                         overdue -> "was due " + shortDate(l.dueTs)
                         else -> "alert " + shortDate(l.dueTs)
@@ -352,7 +352,7 @@ private fun OwedScreen(loans: List<Loan>, onReceived: (Loan) -> Unit) {
                 Box(
                     Modifier.fillMaxWidth().height(44.dp).nb(Accent, null, border = 2.dp).clickable { pending = l },
                     contentAlignment = Alignment.Center,
-                ) { Mono("âœ“ RECEIVED", 13.sp, color = Ink, bold = true) }
+                ) { Mono("✓ RECEIVED", 13.sp, color = Ink, bold = true) }
             }
         }
         if (done.isNotEmpty()) {
@@ -419,7 +419,7 @@ private fun ReportScreen(list: List<Txn>, onExport: () -> Unit) {
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Mono("NET", 13.sp, color = Muted)
-                        Mono((if (cur.net < 0) "âˆ’" else "+") + rupeesAbs(cur.net), 13.sp, color = if (cur.net < 0) Expense else Income, bold = true)
+                        Mono((if (cur.net < 0) "−" else "+") + rupeesAbs(cur.net), 13.sp, color = if (cur.net < 0) Expense else Income, bold = true)
                     }
                 }
             }
@@ -539,7 +539,7 @@ private fun AddScreen(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Box(Modifier.height(44.dp).clickable { onBack() }.padding(end = 8.dp), contentAlignment = Alignment.CenterStart) {
-                    Mono("â† BACK", 14.sp, bold = true)
+                    Mono("← BACK", 14.sp, bold = true)
                 }
                 Row(Modifier.border(3.dp, Cream)) {
                     listOf("exp" to "EXPENSE", "inc" to "INCOME", "lent" to "LENT").forEach { (m, label) ->
@@ -559,7 +559,7 @@ private fun AddScreen(
             Column(Modifier.fillMaxWidth().height(amountH), verticalArrangement = Arrangement.Bottom) {
                 Mono(if (mode == "lent") "YOU PAID FOR SOMEONE" else "AMOUNT", 12.sp, color = Muted, bold = true)
                 Heading(
-                    "â‚¹$shown",
+                    "₹$shown",
                     when { shown.length <= 6 -> 52.sp; shown.length <= 8 -> 42.sp; else -> 32.sp },
                     color = if (amt.isEmpty()) Muted else Cream,
                 )
@@ -623,7 +623,7 @@ private fun AddScreen(
                     paise <= 0 -> when (mode) { "inc" -> "SAVE INCOME"; "lent" -> "SAVE LENT"; else -> "SAVE EXPENSE" }
                     mode == "lent" -> "LEND " + rupees(paise)
                     mode == "inc" -> "SAVE +" + rupees(paise)
-                    else -> "SAVE âˆ’" + rupees(paise)
+                    else -> "SAVE −" + rupees(paise)
                 },
                 {
                     focus.clearFocus()
@@ -680,7 +680,7 @@ private fun BudgetDialog(current: Long, onDismiss: () -> Unit, onSave: (Long) ->
     var text by remember { mutableStateOf((current / 100).toString()) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Monthly budget (â‚¹)") },
+        title = { Text("Monthly budget (₹)") },
         text = {
             OutlinedTextField(
                 value = text,
@@ -701,7 +701,7 @@ private fun BalanceDialog(current: Long, onDismiss: () -> Unit, onSave: (Long) -
     val value = text.toBigDecimalOrNull()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Set your balance (â‚¹)") },
+        title = { Text("Set your balance (₹)") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Type the amount you actually have right now. Kharcha saves the difference as an \"Adjust\" entry, so your history still adds up.")
