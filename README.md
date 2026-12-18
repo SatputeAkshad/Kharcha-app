@@ -6,21 +6,41 @@ A fast, private expense tracker for Android, with home-screen widgets and a dark
 
 > **Status:** early version (0.1.0). It builds and the code is complete, but it has had limited testing on real devices. Expect rough edges.
 
+## Screenshots
+
+The images below are renders of the app's design (same colours, fonts, layout and example data), not captures from a phone. Real device screenshots will replace them once the app has been tested on one. The HTML they are rendered from is in [`docs/mockups`](docs/mockups).
+
+| Home | Add entry | History |
+|:---:|:---:|:---:|
+| <img src="docs/images/home.png" width="250" alt="Home screen with balance card, budget bar and recent entries"> | <img src="docs/images/add.png" width="250" alt="Add screen with amount, categories and number pad"> | <img src="docs/images/history.png" width="250" alt="History screen with all entries and delete buttons"> |
+
+### Home-screen widgets
+
+<img src="docs/images/widgets.png" width="320" alt="The four home-screen widgets: balance, add, dashboard and quick add">
+
 ## Features
 
-- **Quick add:** enter an amount on a big number pad, pick a category, save. Works for both expenses and income.
-- **Live balance:** your current balance is always on the Home screen, along with today's spend.
-- **Monthly budget:** a bar fills as you spend this month. Tap it to change the budget (default ₹25,000). It turns red past 85%.
-- **History:** every entry, newest first, with delete (asks for confirmation).
-- **Indian rupee formatting:** amounts use lakh/crore grouping, for example ₹1,25,000.50.
+### Logging money
+- **Fast entry:** type an amount on a large number pad, pick a category, tap save. Two taps from a widget.
+- **Expenses and income:** a toggle at the top of the Add screen switches between them.
 - **Categories:**
   - Expense: Food, Travel, Bills, Shop, Health, Fun, Rent, Other
   - Income: Salary, Freelance, Gift, Other
-- **Offline and private:** data lives in a local database on the device.
+- **Decimal amounts:** up to 2 decimal places, up to 8 digits. The amount grows or shrinks to fit the screen.
+- **Save button shows what you're saving**, for example `SAVE −₹450`, and stays disabled until the amount is above zero.
 
-## Home-screen widgets
+### Seeing where you stand
+- **Live balance** on the Home screen, always up to date.
+- **Today's spend** shown under the balance.
+- **Monthly budget bar:** fills as you spend this month. It turns red once you pass 85% of the budget. Tap it to change the budget (default ₹25,000).
+- **Recent entries:** the six latest on Home, with a **See all** link.
+- **History:** every entry, newest first, with dates shown as Today, Yesterday or `16 Dec`. Delete an entry with the ✕ button; the app asks you to confirm first.
 
-Four widgets, so you can check your balance or log a spend without opening the app. They refresh as soon as you save, delete or change the budget, and also about every 30 minutes (Android's minimum for the two balance widgets).
+### Indian rupee formatting
+Amounts use lakh and crore grouping, for example ₹1,25,000.50. Money is stored as whole paise (₹1 = 100 paise), so there are no rounding errors.
+
+### Widgets
+Four widgets, so you can check your balance or log a spend without opening the app. They refresh as soon as you save or delete an entry or change the budget, and the balance widgets also refresh about every 30 minutes (Android's minimum).
 
 | Widget | Size | What it does |
 |---|---|---|
@@ -31,11 +51,16 @@ Four widgets, so you can check your balance or log a spend without opening the a
 
 To add one: long-press an empty spot on the home screen, tap **Widgets**, find **Kharcha**, and drag it out.
 
+### Private and offline
+- All data is kept in a local database on your phone.
+- No account, no sign-in, no ads, no tracking.
+- The app does not request the internet permission.
+
 ## Design
 
 The look is dark neo-brutalist: near-black background, cream borders, hard offset shadows, a yellow accent, a wide heavy heading font (Unbounded) and a monospace body font (Space Mono). Red marks expenses and green marks income.
 
-Android widgets cannot use custom fonts and clip anything drawn outside their bounds, so the widgets use a plain monospace font and a flat cream border instead of a hard shadow.
+Android widgets cannot use custom fonts and clip anything drawn outside their bounds, so the widgets use a plain monospace font and a flat cream border with a yellow inner edge instead of a hard shadow.
 
 ## Tech stack
 
@@ -64,9 +89,8 @@ app/src/main/java/com/kharcha/app/
 └── widget/
     └── Widgets.kt       The four Glance widgets and their receivers
 app/src/main/res/        Fonts, launcher icon, widget size definitions
+docs/                    README images and the HTML they are rendered from
 ```
-
-**How money is stored:** amounts are whole numbers of paise (₹1 = 100 paise), so there are no floating-point rounding errors. Negative means expense and positive means income.
 
 ## Build it
 
@@ -103,6 +127,7 @@ Ideas, roughly in order:
 - App lock (fingerprint or PIN)
 - Streaks and badges for logging every day
 - Preset amounts for the quick-add widget chips
+- Real device screenshots in this README
 - Release signing and a smaller release build
 
 ## Licence and credits
