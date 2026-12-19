@@ -1,9 +1,21 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
+
+// Your Supabase address and public key live in local.properties (which is not committed to git):
+//   supabase.url=https://YOUR-PROJECT.supabase.co
+//   supabase.anonKey=YOUR-ANON-PUBLIC-KEY
+// Leave them out and the app works exactly as before, with no online backup.
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun quoted(value: String) = "\"" + value.trim().replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 android {
     namespace = "com.kharcha.app"
@@ -13,8 +25,10 @@ android {
         applicationId = "com.kharcha.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.3.0"
+        buildConfigField("String", "SUPABASE_URL", quoted(localProps.getProperty("supabase.url", "")))
+        buildConfigField("String", "SUPABASE_ANON_KEY", quoted(localProps.getProperty("supabase.anonKey", "")))
     }
 
     buildTypes {
@@ -31,7 +45,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 }
 
 dependencies {

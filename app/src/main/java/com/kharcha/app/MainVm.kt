@@ -12,6 +12,9 @@ import com.kharcha.app.data.Loan
 import com.kharcha.app.data.Repo
 import com.kharcha.app.data.Txn
 import com.kharcha.app.data.Xlsx
+import com.kharcha.app.sync.Auth
+import com.kharcha.app.sync.AuthResult
+import com.kharcha.app.sync.Sync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,6 +35,25 @@ class MainVm(app: Application) : AndroidViewModel(app) {
     val budget = MutableStateFlow(Repo.budget(app))
     val customExp = MutableStateFlow(Repo.customCats(app, "exp"))
     val customInc = MutableStateFlow(Repo.customCats(app, "inc"))
+
+    // Online backup and sync
+    val syncStatus: StateFlow<Sync.Status> = Sync.status
+    val authMessage = MutableStateFlow<String?>(null)
+    val authBusy = MutableStateFlow(false)
+
+    init {
+        Sync.init(app)
+        Sync.schedulePeriodic(app)
+        Sync.request(app) // catch up whenever the app opens
+        viewModelScope.launch {
+            // A download from another device may have changed the budget or categories.
+            Sync.settingsTick.collect {
+                budget.value = Repo.budget(app)
+                customExp.value = Repo.customCats(app, "exp")
+                customInc.value = Repo.customCats(app, "inc")
+            }
+        }
+    }
 
     fun add(paise: Long, category: String, note: String) {
         viewModelScope.launch { Repo.add(getApplication(), paise, category, note.trim()) }
@@ -88,5 +110,30 @@ class MainVm(app: Application) : AndroidViewModel(app) {
                 Toast.makeText(app, if (ok) "Excel file saved" else "Could not save the file", Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    // ---- Account ----
+
+    fun signIn(email: String, password: String) = auth { Auth.signIn(getApplication(), email.trim(), password) }
+    fun signUp(email: String, password: String) = auth { Auth.signUp(getApplication(), email.trim(), password) }
+
+    private fun auth(block: () -> AuthResult) {
+        viewModelScope.launch {
+            authBusy.value = true
+            authMessage.value = null
+            val result = withContext(Dispatchers.IO) { block() }
+            authMessage.value = result.message
+            authBusy.value = false
+            if (result.ok) Sync.afterSignIn(getApplication())
+        }
+    }
+
+    fun syncNow() {
+        viewModelScope.launch { Sync.run(getApplication()) }
+    }
+
+    fun signOut() {
+        Sync.signOut(getApplication())
+        authMessage.value = null
     }
 }

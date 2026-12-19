@@ -64,6 +64,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -77,6 +79,8 @@ import com.kharcha.app.data.Repo
 import com.kharcha.app.data.Txn
 import com.kharcha.app.data.Xlsx
 import com.kharcha.app.groupedInput
+import com.kharcha.app.sync.Cloud
+import com.kharcha.app.sync.Sync
 import com.kharcha.app.parsePaise
 import com.kharcha.app.rupees
 import com.kharcha.app.rupeesAbs
@@ -94,6 +98,9 @@ fun KharchaApp(vm: MainVm, launch: Launch?, consume: () -> Unit) {
     val budget by vm.budget.collectAsState()
     val customExp by vm.customExp.collectAsState()
     val customInc by vm.customInc.collectAsState()
+    val syncStatus by vm.syncStatus.collectAsState()
+    val authMessage by vm.authMessage.collectAsState()
+    val authBusy by vm.authBusy.collectAsState()
     var screen by rememberSaveable { mutableStateOf("home") }
     var addMode by rememberSaveable { mutableStateOf("exp") }
     var addCat by rememberSaveable { mutableStateOf<String?>(null) }
@@ -147,6 +154,14 @@ fun KharchaApp(vm: MainVm, launch: Launch?, consume: () -> Unit) {
                 "report" -> ReportScreen(list) {
                     exporter.launch("Kharcha-" + SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date()) + ".xlsx")
                 }
+                "account" -> AccountScreen(
+                    status = syncStatus, message = authMessage, busy = authBusy,
+                    onBack = { screen = "home" },
+                    onSignIn = { e, p -> vm.signIn(e, p) },
+                    onSignUp = { e, p -> vm.signUp(e, p) },
+                    onSyncNow = { vm.syncNow() },
+                    onSignOut = { vm.signOut() },
+                )
                 else -> HomeScreen(
                     list, loans, budget,
                     onAdd = { addMode = "exp"; addCat = null; screen = "add" },
@@ -154,6 +169,7 @@ fun KharchaApp(vm: MainVm, launch: Launch?, consume: () -> Unit) {
                     onBudget = { showBudget = true },
                     onBalance = { showBalance = true },
                     onOwed = { screen = "owed" },
+                    onAccount = { screen = "account" },
                 )
             }
         }
@@ -224,6 +240,7 @@ private fun TxnRow(t: Txn, sub: String, onDelete: (() -> Unit)? = null) {
 private fun HomeScreen(
     list: List<Txn>, loans: List<Loan>, budget: Long,
     onAdd: () -> Unit, onHistory: () -> Unit, onBudget: () -> Unit, onBalance: () -> Unit, onOwed: () -> Unit,
+    onAccount: () -> Unit,
 ) {
     val balance = list.sumOf { it.paise }
     val d = Repo.startOfDay()
@@ -252,7 +269,7 @@ private fun HomeScreen(
                     }
                     Heading("Kharcha", 22.sp)
                 }
-                Mono(SimpleDateFormat("MMM yyyy", Locale.ENGLISH).format(Date()), Type.small, color = Muted, bold = true)
+                LinkText("Account", onAccount, size = Type.small)
             }
         }
         item {
@@ -503,7 +520,10 @@ private fun CatChip(label: String, on: Boolean, modifier: Modifier, onTap: () ->
 }
 
 @Composable
-private fun NbField(value: String, onChange: (String) -> Unit, hint: String, caps: KeyboardCapitalization, focus: FocusManager) {
+private fun NbField(
+    value: String, onChange: (String) -> Unit, hint: String, caps: KeyboardCapitalization, focus: FocusManager,
+    keyboardType: KeyboardType = KeyboardType.Text, password: Boolean = false,
+) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
@@ -512,7 +532,8 @@ private fun NbField(value: String, onChange: (String) -> Unit, hint: String, cap
         placeholder = { Mono(hint, Type.body, color = Muted) },
         textStyle = TextStyle(fontFamily = Mono, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Cream),
         shape = RectangleShape,
-        keyboardOptions = KeyboardOptions(capitalization = caps, imeAction = ImeAction.Done),
+        keyboardOptions = KeyboardOptions(capitalization = caps, keyboardType = keyboardType, imeAction = ImeAction.Done),
+        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = Accent, unfocusedBorderColor = Cream, cursorColor = Accent,
@@ -700,6 +721,86 @@ private fun AddScreen(
             confirmButton = { TextButton({ onRemoveCat(typeKey, r); if (cat == r) cat = "Other"; removing = null }) { Text("Remove") } },
             dismissButton = { TextButton({ removing = null }) { Text("Keep") } },
         )
+    }
+}
+
+// ---------------------------------------------------------------- Account
+
+@Composable
+private fun AccountScreen(
+    status: Sync.Status,
+    message: String?,
+    busy: Boolean,
+    onBack: () -> Unit,
+    onSignIn: (String, String) -> Unit,
+    onSignUp: (String, String) -> Unit,
+    onSyncNow: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+
+    Column(
+        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Row { LinkText("Back", onBack) }
+        Heading("Backup and sync", Type.title)
+
+        when {
+            !Cloud.configured -> {
+                Mono(
+                    "Online backup isn't set up in this build. Add your Supabase address and key to local.properties and rebuild. The steps are in the README.",
+                    Type.body, color = Muted,
+                )
+            }
+            status.email != null -> {
+                Box(Modifier.padding(end = 6.dp, bottom = 6.dp)) {
+                    Column(Modifier.fillMaxWidth().nb(CardBg, Accent, 6.dp).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Mono("Signed in as", Type.small, color = Muted, bold = true)
+                        Mono(status.email, Type.body, bold = true)
+                        Mono(
+                            when {
+                                status.busy -> "Syncing now…"
+                                status.lastSyncMs > 0 -> "Last synced " + dayLabel(status.lastSyncMs).lowercase() + " at " + timeOf(status.lastSyncMs)
+                                else -> "Not synced yet"
+                            },
+                            Type.small, color = Muted,
+                        )
+                        if (status.error != null) Mono(status.error, Type.small, color = Expense)
+                    }
+                }
+                NbButton("Sync now", onSyncNow, Modifier.fillMaxWidth(), enabled = !status.busy)
+                Mono(
+                    "Your entries stay on this phone and work without internet. They are copied online whenever you have a connection, and appear on any device you sign in on.",
+                    Type.small, color = Muted,
+                )
+                LinkText("Sign out", onSignOut)
+                Mono("Signing out stops syncing. Nothing is deleted from this phone or from your online copy.", Type.small, color = Muted)
+            }
+            else -> {
+                Mono(
+                    "Sign in to keep your entries safe online and see them on all your devices.",
+                    Type.body, color = Muted,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Mono("Email", Type.small, color = Muted, bold = true)
+                    NbField(email, { email = it }, "you@example.com", KeyboardCapitalization.None, focus, keyboardType = KeyboardType.Email)
+                    Mono("Password", Type.small, color = Muted, bold = true, modifier = Modifier.padding(top = 4.dp))
+                    NbField(password, { password = it }, "At least 6 characters", KeyboardCapitalization.None, focus, keyboardType = KeyboardType.Password, password = true)
+                }
+                val ready = email.contains("@") && password.length >= 6 && !busy
+                NbButton(if (busy) "Please wait…" else "Sign in", { focus.clearFocus(); onSignIn(email, password) }, Modifier.fillMaxWidth(), enabled = ready)
+                LinkText("Create a new account", { focus.clearFocus(); if (ready) onSignUp(email, password) })
+                if (message != null) Mono(message, Type.small, color = Expense)
+                Mono(
+                    "Signing in with a different account than before uploads this phone's entries to that account.",
+                    Type.small, color = Muted,
+                )
+            }
+        }
     }
 }
 

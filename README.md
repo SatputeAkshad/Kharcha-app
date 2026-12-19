@@ -2,9 +2,9 @@
 
 A fast, private expense tracker for Android, with home-screen widgets and a dark neo-brutalist look.
 
-*Kharcha* (खर्चा) is Hindi for "expense". Everything is stored on your phone. There is no account, no ads, and the app never asks for internet access.
+*Kharcha* (खर्चा) is Hindi for "expense". Everything is stored on your phone. There are no ads and no tracking, and it works fully offline. If you want, you can also sign in to your own free Supabase database to back up your entries and sync them between devices (see Backup and sync).
 
-> **Status:** version 0.2.1. It builds and has been installed and tried on a Pixel 10a, but it is still early. Expect rough edges.
+> **Status:** version 0.3.0. It builds and has been installed and tried on a Pixel 10a, but it is still early. Expect rough edges.
 
 ## Screenshots
 
@@ -78,11 +78,21 @@ Tap **Export to Excel** on the Report tab and choose where to save. You get one 
 
 Amounts are real numbers, so you can sum and chart them.
 
+### Backup and sync (optional)
+Out of the box nothing leaves your phone. If you connect your own free [Supabase](https://supabase.com) project, the **Account** link on the Home screen lets you sign in with an email and password, and then:
+- Every entry, loan, budget and custom category is **copied online** in the background, a couple of seconds after you change it, and again every few hours.
+- Sign in on a second device and everything **appears there**, including reminders for money you lent.
+- The phone's own database is still what the app reads, so it stays instant and works with no internet. Changes made offline are uploaded when you're connected again.
+- If the same entry was changed on two devices, the **newest change wins**. Deleting an entry on one device deletes it on the others.
+- Your data is stored in **your own** Supabase project, and each row is locked to your account, so nobody else who signs in can read it.
+- Signing out stops syncing. Nothing is deleted from the phone or from the online copy.
+
+To turn it on, see [Turn on online backup](#turn-on-online-backup-optional) below.
+
 ### Your data stays yours
-- All data is kept in a local database on your phone, and it is kept until you delete it or uninstall the app.
-- Android's own backup may restore it when you move to a new phone, but that isn't guaranteed. **Export to Excel regularly** if you want a copy you control.
-- No account, no sign-in, no ads, no tracking.
-- The app does not request the internet permission.
+- All data is kept in a local database on your phone, and it is kept until you delete it or uninstall the app. Online backup is off unless you set it up and sign in.
+- Android's own backup may restore it when you move to a new phone, but that isn't guaranteed. Use **Backup and sync**, or **Export to Excel**, if you want a copy you control.
+- No ads, no tracking, and no account needed. The only internet use is syncing with your own Supabase project after you sign in.
 
 ### Indian rupee formatting
 Amounts use lakh and crore grouping, for example ₹1,25,000.50. Money is stored as whole paise (₹1 = 100 paise), so there are no rounding errors.
@@ -123,6 +133,7 @@ Android widgets cannot use custom fonts and clip anything drawn outside their bo
 | Widgets | Jetpack Glance |
 | Reminders | WorkManager and notifications |
 | Excel export | A small built-in `.xlsx` writer (no extra library) |
+| Online backup | Supabase (Postgres, sign-in and per-user row security) over its REST API, optional |
 | Build | Gradle 8.13, Android Gradle Plugin 8.13, Kotlin 2.2.20, KSP |
 | Min / target SDK | 26 (Android 8.0) / 36 |
 
@@ -140,6 +151,8 @@ app/src/main/java/com/kharcha/app/
 │   └── Xlsx.kt          Minimal .xlsx writer
 ├── reminder/
 │   └── Reminders.kt     Scheduling and showing "collect your money" notifications
+├── sync/
+│   └── Sync.kt          Supabase sign-in and two-way sync (upload, download, newest change wins)
 ├── ui/
 │   ├── Theme.kt         Colours, fonts, hard-shadow modifier, yellow button
 │   └── Screens.kt       Home, Add (with Lent), History, Owed, Reports, dialogs, nav bar
@@ -147,6 +160,7 @@ app/src/main/java/com/kharcha/app/
     └── Widgets.kt       The four Glance widgets and their receivers
 app/src/main/res/        Fonts, launcher icon, widget size definitions
 app/src/test/            A test that writes a sample Excel file
+supabase/schema.sql      The database tables and privacy rules to run once in your Supabase project
 docs/                    README images and the HTML they are rendered from
 ```
 
@@ -168,6 +182,23 @@ You need **JDK 17** and the **Android SDK** with platform 36 installed. Android 
    On macOS or Linux use `./gradlew assembleDebug`.
 3. The APK is at `app/build/outputs/apk/debug/app-debug.apk`.
 
+## Turn on online backup (optional)
+
+You need a free Supabase account. This takes about ten minutes, once.
+
+1. Go to [supabase.com](https://supabase.com), sign up, and create a **New project**. Pick a region near you (for India, Mumbai) and save the database password somewhere safe.
+2. In the project, open **SQL Editor**, choose **New query**, paste the whole of [`supabase/schema.sql`](supabase/schema.sql), and press **Run**. This creates the tables and the privacy rules.
+3. Optional, for personal use: open **Authentication, then Sign In / Providers, then Email** and turn off **Confirm email**. If you leave it on, new accounts must click a link in an email before they can sign in.
+4. Open **Project Settings, then API** (or **API Keys**). Copy the **Project URL** and the **anon / publishable** key. This key is meant to be public. **Never** use the `service_role` / secret key in the app.
+5. Add two lines to `local.properties` in the project root (this file is not committed to git):
+   ```
+   supabase.url=https://YOUR-PROJECT.supabase.co
+   supabase.anonKey=YOUR-ANON-OR-PUBLISHABLE-KEY
+   ```
+6. Rebuild with `.\gradlew.bat assembleDebug` and install the new APK. Open **Account** on the Home screen, create an account, and your entries start syncing.
+
+Without those two lines the app builds and works exactly as before, with no online backup.
+
 ## Install on your phone
 
 1. Copy the APK to your phone (USB, Google Drive, or send it to yourself as a document).
@@ -184,10 +215,11 @@ Ideas, roughly in order:
 - Search, and editing an existing entry
 - Recurring expenses and reminders
 - Budgets per category
-- Import from an Excel or CSV file, and automatic backups
+- Import from an Excel or CSV file
 - App lock (fingerprint or PIN)
 - Streaks and badges for logging every day
 - Partial repayments for money you lent
+- Sync for the iPhone app (it has its own local storage for now)
 - Real device screenshots in this README
 - Release signing and a smaller release build
 
