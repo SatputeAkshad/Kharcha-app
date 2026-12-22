@@ -1,6 +1,7 @@
 package com.kharcha.app.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -34,6 +35,8 @@ data class Txn(
     val updatedAt: Long = System.currentTimeMillis(),
     val deleted: Boolean = false,
     val dirty: Boolean = true,
+    /** True when the entry is cash in hand, which has its own balance. */
+    @ColumnInfo(defaultValue = "0") val cash: Boolean = false,
 )
 
 /** Money you paid for someone else and want back. settledTs == null means still owed. */
@@ -50,6 +53,8 @@ data class Loan(
     val updatedAt: Long = System.currentTimeMillis(),
     val deleted: Boolean = false,
     val dirty: Boolean = true,
+    /** Phone number of the person, so a reminder message can be sent to them. May be empty. */
+    @ColumnInfo(defaultValue = "''") val phone: String = "",
 )
 
 @Dao
@@ -64,8 +69,12 @@ interface TxnDao {
     @Query("SELECT * FROM txns WHERE deleted = 0 ORDER BY ts DESC")
     fun all(): Flow<List<Txn>>
 
-    @Query("SELECT COALESCE(SUM(paise), 0) FROM txns WHERE deleted = 0")
+    /** Bank / UPI balance: everything that is not cash. */
+    @Query("SELECT COALESCE(SUM(paise), 0) FROM txns WHERE deleted = 0 AND cash = 0")
     suspend fun balance(): Long
+
+    @Query("SELECT COALESCE(SUM(paise), 0) FROM txns WHERE deleted = 0 AND cash = 1")
+    suspend fun cashBalance(): Long
 
     /** Real spending only: balance corrections and money lent to others don't count. */
     @Query("SELECT COALESCE(SUM(-paise), 0) FROM txns WHERE deleted = 0 AND paise < 0 AND category NOT IN ('Adjust', 'Lent') AND ts >= :from")
@@ -158,7 +167,21 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
-@Database(entities = [Txn::class, Loan::class], version = 3, exportSchema = false)
+/** Adds the cash flag. Every existing entry stays in the main (bank / UPI) balance. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `txns` ADD COLUMN `cash` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/** Adds the phone number to loans. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `loans` ADD COLUMN `phone` TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+@Database(entities = [Txn::class, Loan::class], version = 5, exportSchema = false)
 abstract class KharchaDb : RoomDatabase() {
     abstract fun dao(): TxnDao
     abstract fun loans(): LoanDao
@@ -168,7 +191,7 @@ abstract class KharchaDb : RoomDatabase() {
 
         fun get(c: Context): KharchaDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(c.applicationContext, KharchaDb::class.java, "kharcha.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build().also { inst = it }
         }
     }

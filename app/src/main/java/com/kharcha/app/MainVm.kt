@@ -9,11 +9,13 @@ import com.kharcha.app.data.Cats
 import com.kharcha.app.data.Exporter
 import com.kharcha.app.data.KharchaDb
 import com.kharcha.app.data.Loan
+import com.kharcha.app.data.Person
 import com.kharcha.app.data.Repo
 import com.kharcha.app.data.Txn
 import com.kharcha.app.data.Xlsx
 import com.kharcha.app.sync.Auth
 import com.kharcha.app.sync.AuthResult
+import com.kharcha.app.sync.Cloud
 import com.kharcha.app.sync.Sync
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,9 +42,11 @@ class MainVm(app: Application) : AndroidViewModel(app) {
     val syncStatus: StateFlow<Sync.Status> = Sync.status
     val authMessage = MutableStateFlow<String?>(null)
     val authBusy = MutableStateFlow(false)
+    val cloudReady = MutableStateFlow(false)
 
     init {
         Sync.init(app)
+        cloudReady.value = Cloud.configured
         Sync.schedulePeriodic(app)
         Sync.request(app) // catch up whenever the app opens
         viewModelScope.launch {
@@ -55,8 +59,16 @@ class MainVm(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun add(paise: Long, category: String, note: String) {
-        viewModelScope.launch { Repo.add(getApplication(), paise, category, note.trim()) }
+    fun add(paise: Long, category: String, note: String, cash: Boolean = false) {
+        viewModelScope.launch { Repo.add(getApplication(), paise, category, note.trim(), cash) }
+    }
+
+    fun setCash(paise: Long) {
+        viewModelScope.launch { Repo.setCash(getApplication(), paise) }
+    }
+
+    fun withdraw(paise: Long) {
+        viewModelScope.launch { Repo.withdraw(getApplication(), paise) }
     }
 
     fun remove(t: Txn) {
@@ -74,6 +86,11 @@ class MainVm(app: Application) : AndroidViewModel(app) {
 
     fun lend(name: String, paise: Long, remindAfterDays: Int?) {
         viewModelScope.launch { Repo.lend(getApplication(), name, paise, remindAfterDays) }
+    }
+
+    fun split(total: Long, category: String, note: String, people: List<Person>, includeMe: Boolean, remindAfterDays: Int?, myName: String) {
+        Repo.setMyName(getApplication(), myName)
+        viewModelScope.launch { Repo.split(getApplication(), total, category, note.trim(), people, includeMe, remindAfterDays) }
     }
 
     fun received(loan: Loan) {
@@ -125,6 +142,23 @@ class MainVm(app: Application) : AndroidViewModel(app) {
             authMessage.value = result.message
             authBusy.value = false
             if (result.ok) Sync.afterSignIn(getApplication())
+        }
+    }
+
+    /** Checks the address and key against your project, and keeps them on this phone if they work. */
+    fun connect(url: String, key: String) {
+        viewModelScope.launch {
+            authBusy.value = true
+            authMessage.value = null
+            val problem = withContext(Dispatchers.IO) { Cloud.check(url, key) }
+            if (problem == null) {
+                Cloud.save(getApplication(), url, key)
+                cloudReady.value = Cloud.configured
+                authMessage.value = "Connected. Now create an account or sign in."
+            } else {
+                authMessage.value = problem
+            }
+            authBusy.value = false
         }
     }
 

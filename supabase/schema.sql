@@ -18,6 +18,7 @@ create table if not exists public.txns (
   ts          bigint not null,                                    -- when it happened (epoch milliseconds)
   updated_at  bigint not null,                                    -- last edit, set by the app; newest wins
   deleted     boolean not null default false,                     -- kept so a deletion reaches other devices
+  cash        boolean not null default false,                     -- true = cash in hand, false = bank / UPI
   synced_at   timestamptz not null default now()                  -- set by the server, used to find changes
 );
 
@@ -31,6 +32,7 @@ create table if not exists public.loans (
   created_ts  bigint not null,
   due_ts      bigint,                                             -- reminder time, if any
   settled_ts  bigint,                                             -- when it was paid back, if it was
+  phone       text not null default '',                           -- who to send the reminder message to
   updated_at  bigint not null,
   deleted     boolean not null default false,
   synced_at   timestamptz not null default now()
@@ -52,6 +54,11 @@ begin
   return new;
 end;
 $$;
+
+-- Added in v0.4.0 (cash wallet). Safe to run again; it only adds the column if it is missing.
+alter table public.txns add column if not exists cash boolean not null default false;
+-- Added in v0.5.0 (split a bill with friends).
+alter table public.loans add column if not exists phone text not null default '';
 
 drop trigger if exists kharcha_txns_touch on public.txns;
 create trigger kharcha_txns_touch before insert or update on public.txns

@@ -1,6 +1,9 @@
 package com.kharcha.app.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.provider.ContactsContract
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -44,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -74,6 +78,7 @@ import com.kharcha.app.MainVm
 import com.kharcha.app.data.Cats
 import com.kharcha.app.data.Loan
 import com.kharcha.app.data.Period
+import com.kharcha.app.data.Person
 import com.kharcha.app.data.Report
 import com.kharcha.app.data.Repo
 import com.kharcha.app.data.Txn
@@ -82,6 +87,7 @@ import com.kharcha.app.groupedInput
 import com.kharcha.app.sync.Cloud
 import com.kharcha.app.sync.Sync
 import com.kharcha.app.parsePaise
+import com.kharcha.app.reminder.Reminders
 import com.kharcha.app.rupees
 import com.kharcha.app.rupeesAbs
 import java.math.BigDecimal
@@ -101,9 +107,13 @@ fun KharchaApp(vm: MainVm, launch: Launch?, consume: () -> Unit) {
     val syncStatus by vm.syncStatus.collectAsState()
     val authMessage by vm.authMessage.collectAsState()
     val authBusy by vm.authBusy.collectAsState()
+    val cloudReady by vm.cloudReady.collectAsState()
     var screen by rememberSaveable { mutableStateOf("home") }
     var addMode by rememberSaveable { mutableStateOf("exp") }
     var addCat by rememberSaveable { mutableStateOf<String?>(null) }
+    var addCash by rememberSaveable { mutableStateOf(false) }
+    var showCashSet by remember { mutableStateOf(false) }
+    var showWithdraw by remember { mutableStateOf(false) }
     var showBudget by remember { mutableStateOf(false) }
     var showBalance by remember { mutableStateOf(false) }
 
@@ -129,15 +139,24 @@ fun KharchaApp(vm: MainVm, launch: Launch?, consume: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Ink).systemBarsPadding()) {
         Box(Modifier.weight(1f)) {
             when (screen) {
-                "add" -> key(addMode, addCat) {
+                "add" -> key(addMode, addCat, addCash) {
                     AddScreen(
                         startMode = addMode,
                         startCat = addCat,
+                        startCash = addCash,
                         names = loans.map { it.name }.distinct().take(6),
                         customExp = customExp,
                         customInc = customInc,
                         onBack = { screen = "home" },
-                        onSave = { paise, cat, note -> vm.add(paise, cat, note); screen = "home" },
+                        onSave = { paise, cat, note, cash -> vm.add(paise, cat, note, cash); screen = if (cash) "cash" else "home" },
+                        myName = Repo.myName(ctx),
+                        onSplit = { total, cat, note, people, includeMe, days, myName ->
+                            if (days != null && Build.VERSION.SDK_INT >= 33 &&
+                                ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                            ) permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            vm.split(total, cat, note, people, includeMe, days, myName)
+                            screen = "owed"
+                        },
                         onLend = { paise, name, days ->
                             if (days != null && Build.VERSION.SDK_INT >= 33 &&
                                 ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -150,12 +169,20 @@ fun KharchaApp(vm: MainVm, launch: Launch?, consume: () -> Unit) {
                     )
                 }
                 "history" -> HistoryScreen(list) { vm.remove(it) }
+                "cash" -> CashScreen(
+                    list,
+                    onSpend = { addMode = "exp"; addCat = null; addCash = true; screen = "add" },
+                    onSetCash = { showCashSet = true },
+                    onWithdraw = { showWithdraw = true },
+                    onDelete = { vm.remove(it) },
+                )
                 "owed" -> OwedScreen(loans) { vm.received(it) }
                 "report" -> ReportScreen(list) {
                     exporter.launch("Kharcha-" + SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date()) + ".xlsx")
                 }
                 "account" -> AccountScreen(
                     status = syncStatus, message = authMessage, busy = authBusy,
+                    configured = cloudReady, onConnect = { u, k -> vm.connect(u, k) },
                     onBack = { screen = "home" },
                     onSignIn = { e, p -> vm.signIn(e, p) },
                     onSignUp = { e, p -> vm.signUp(e, p) },
@@ -164,7 +191,8 @@ fun KharchaApp(vm: MainVm, launch: Launch?, consume: () -> Unit) {
                 )
                 else -> HomeScreen(
                     list, loans, budget,
-                    onAdd = { addMode = "exp"; addCat = null; screen = "add" },
+                    onAdd = { addMode = "exp"; addCat = null; addCash = false; screen = "add" },
+                    onCash = { screen = "cash" },
                     onHistory = { screen = "history" },
                     onBudget = { showBudget = true },
                     onBalance = { showBalance = true },
@@ -177,13 +205,19 @@ fun KharchaApp(vm: MainVm, launch: Launch?, consume: () -> Unit) {
     }
 
     if (showBudget) BudgetDialog(budget, { showBudget = false }) { vm.setBudget(it); showBudget = false }
-    if (showBalance) BalanceDialog(list.sumOf { it.paise }, { showBalance = false }) { vm.setBalance(it); showBalance = false }
+    if (showBalance) BalanceDialog(list.filter { !it.cash }.sumOf { it.paise }, { showBalance = false }) { vm.setBalance(it); showBalance = false }
+    if (showCashSet) BalanceDialog(
+        list.filter { it.cash }.sumOf { it.paise }, { showCashSet = false },
+        title = "Set your cash (₹)",
+        blurb = "Type the cash you actually have in hand right now. Kharcha saves the difference as an \"Adjust\" entry in your cash.",
+    ) { vm.setCash(it); showCashSet = false }
+    if (showWithdraw) WithdrawDialog({ showWithdraw = false }) { vm.withdraw(it); showWithdraw = false }
 }
 
 @Composable
 private fun NavBar(current: String, go: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().height(64.dp).border(3.dp, Cream)) {
-        listOf("home" to "Home", "history" to "History", "owed" to "Owed", "report" to "Report").forEach { (id, label) ->
+        listOf("home" to "Home", "history" to "History", "cash" to "Cash", "owed" to "Owed", "report" to "Report").forEach { (id, label) ->
             val on = current == id
             Box(
                 Modifier.weight(1f).fillMaxHeight().tap { go(id) },
@@ -239,10 +273,11 @@ private fun TxnRow(t: Txn, sub: String, onDelete: (() -> Unit)? = null) {
 @Composable
 private fun HomeScreen(
     list: List<Txn>, loans: List<Loan>, budget: Long,
-    onAdd: () -> Unit, onHistory: () -> Unit, onBudget: () -> Unit, onBalance: () -> Unit, onOwed: () -> Unit,
+    onAdd: () -> Unit, onCash: () -> Unit, onHistory: () -> Unit, onBudget: () -> Unit, onBalance: () -> Unit, onOwed: () -> Unit,
     onAccount: () -> Unit,
 ) {
-    val balance = list.sumOf { it.paise }
+    val balance = list.filter { !it.cash }.sumOf { it.paise }
+    val cashInHand = list.filter { it.cash }.sumOf { it.paise }
     val d = Repo.startOfDay()
     val m = Repo.startOfMonth()
     val spend = list.filter { it.paise < 0 && it.category !in Cats.nonSpend }
@@ -287,6 +322,13 @@ private fun HomeScreen(
                         Mono("Spent today", Type.body, color = Muted)
                         Mono("−" + rupeesAbs(today), Type.body, color = Expense, bold = true)
                     }
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).tap { onCash() },
+                        horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Mono("Cash in hand", Type.body, color = Cream, bold = true, underline = true)
+                        Mono(rupees(cashInHand), Type.body, color = Cream, bold = true)
+                    }
                     if (owed > 0) {
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 48.dp).tap { onOwed() },
@@ -319,7 +361,7 @@ private fun HomeScreen(
             }
         }
         if (list.isEmpty()) item { Mono("Nothing here yet. Tap Add expense to log your first one.", Type.body, color = Muted) }
-        items(list.take(6), key = { it.id }) { TxnRow(it, dayLabel(it.ts)) }
+        items(list.take(6), key = { it.id }) { TxnRow(it, dayLabel(it.ts) + (if (it.cash) ", cash" else "")) }
     }
 }
 
@@ -347,8 +389,56 @@ private fun HistoryScreen(list: List<Txn>, onDelete: (Txn) -> Unit) {
                     if (spent > 0) Mono("Spent " + rupeesAbs(spent), Type.small, color = Muted)
                 }
             }
-            items(rows, key = { it.id }) { t -> TxnRow(t, timeOf(t.ts)) { pending = t } }
+            items(rows, key = { it.id }) { t -> TxnRow(t, timeOf(t.ts) + (if (t.cash) ", cash" else "")) { pending = t } }
         }
+    }
+    pending?.let { t ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text("Delete this entry?") },
+            text = { Text(t.category + "  " + rupees(t.paise)) },
+            confirmButton = { TextButton({ onDelete(t); pending = null }) { Text("Delete") } },
+            dismissButton = { TextButton({ pending = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+// ---------------------------------------------------------------- Cash
+
+@Composable
+private fun CashScreen(
+    list: List<Txn>,
+    onSpend: () -> Unit, onSetCash: () -> Unit, onWithdraw: () -> Unit, onDelete: (Txn) -> Unit,
+) {
+    var pending by remember { mutableStateOf<Txn?>(null) }
+    val rows = list.filter { it.cash }
+    val inHand = rows.sumOf { it.paise }
+    val m = Repo.startOfMonth()
+    val spentMonth = rows.filter { it.paise < 0 && it.category !in Cats.nonSpend && it.ts >= m }.sumOf { -it.paise }
+
+    LazyColumn(
+        contentPadding = PaddingValues(20.dp, 20.dp, 20.dp, 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item { Heading("Cash", Type.title) }
+        item {
+            Box(Modifier.padding(end = 6.dp, bottom = 6.dp)) {
+                Column(Modifier.fillMaxWidth().nb(CardBg, Cream, 6.dp).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Mono("Cash in hand", Type.small, color = Muted, bold = true)
+                    Heading(rupees(inHand), if (rupees(inHand).length > 9) 30.sp else 36.sp)
+                    Mono("Spent in cash this month  " + rupeesAbs(spentMonth), Type.body, color = Muted)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        LinkText("Set cash", onSetCash, size = Type.small)
+                        LinkText("Withdraw from bank", onWithdraw, size = Type.small)
+                    }
+                }
+            }
+        }
+        item { NbButton("Add cash expense", onSpend, Modifier.fillMaxWidth()) }
+        item { Mono("Cash spending also counts in your history, budget and reports.", Type.small, color = Muted) }
+        item { Heading("Cash entries", Type.section) }
+        if (rows.isEmpty()) item { Mono("No cash entries yet. Tap Set cash to say how much you have, or Withdraw from bank when you take money out.", Type.body, color = Muted) }
+        items(rows, key = { it.id }) { t -> TxnRow(t, dayLabel(t.ts) + ", " + timeOf(t.ts)) { pending = t } }
     }
     pending?.let { t ->
         AlertDialog(
@@ -365,6 +455,7 @@ private fun HistoryScreen(list: List<Txn>, onDelete: (Txn) -> Unit) {
 
 @Composable
 private fun OwedScreen(loans: List<Loan>, onReceived: (Loan) -> Unit) {
+    val ctx = LocalContext.current
     var pending by remember { mutableStateOf<Loan?>(null) }
     val now = System.currentTimeMillis()
     val open = loans.filter { it.settledTs == null }.sortedBy { it.dueTs ?: Long.MAX_VALUE }
@@ -403,10 +494,21 @@ private fun OwedScreen(loans: List<Loan>, onReceived: (Loan) -> Unit) {
                     },
                     Type.small, color = if (overdue) Expense else Muted,
                 )
-                Box(
-                    Modifier.fillMaxWidth().height(48.dp).nb(Accent, null, border = 2.dp).tap { pending = l },
-                    contentAlignment = Alignment.Center,
-                ) { Mono("Mark as received", Type.body, color = Ink, bold = true) }
+                if (l.phone.isNotBlank()) Mono(l.phone, Type.small, color = Muted)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (l.phone.isNotBlank()) {
+                        Box(
+                            Modifier.weight(1f).height(48.dp).border(2.dp, Cream).tap {
+                                runCatching { ctx.startActivity(Reminders.smsIntent(ctx, l)) }
+                            },
+                            contentAlignment = Alignment.Center,
+                        ) { Mono("Send reminder", Type.small, color = Cream, bold = true) }
+                    }
+                    Box(
+                        Modifier.weight(1f).height(48.dp).nb(Accent, null, border = 2.dp).tap { pending = l },
+                        contentAlignment = Alignment.Center,
+                    ) { Mono("Mark as received", Type.small, color = Ink, bold = true) }
+                }
             }
         }
         if (done.isNotEmpty()) {
@@ -546,17 +648,47 @@ private fun NbField(
 private fun AddScreen(
     startMode: String,
     startCat: String?,
+    startCash: Boolean,
     names: List<String>,
     customExp: List<String>,
     customInc: List<String>,
     onBack: () -> Unit,
-    onSave: (Long, String, String) -> Unit,
+    onSave: (Long, String, String, Boolean) -> Unit,
+    myName: String,
+    onSplit: (Long, String, String, List<Person>, Boolean, Int?, String) -> Unit,
     onLend: (Long, String, Int?) -> Unit,
     onAddCat: (String, String) -> Unit,
     onRemoveCat: (String, String) -> Unit,
 ) {
     var mode by remember { mutableStateOf(startMode) }
     var cat by remember { mutableStateOf(startCat ?: if (startMode == "inc") "Salary" else "Food") }
+    var cash by remember { mutableStateOf(startCash) }
+    val people = remember { mutableStateListOf<Person>() }
+    var includeMe by remember { mutableStateOf(true) }
+    var nameField by remember { mutableStateOf(myName) }
+    var showPerson by remember { mutableStateOf(false) }
+    var pName by remember { mutableStateOf("") }
+    var pPhone by remember { mutableStateOf("") }
+    val ctx = LocalContext.current
+    // The system contact picker hands back just the contact you tap, so Kharcha never needs access to your whole address book.
+    val pickContact = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val uri = r.data?.data
+        if (r.resultCode == Activity.RESULT_OK && uri != null) {
+            runCatching {
+                ctx.contentResolver.query(
+                    uri,
+                    arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+                    null, null, null,
+                )?.use { c ->
+                    if (c.moveToFirst()) {
+                        val n = (c.getString(0) ?: "").trim().take(24)
+                        val num = (c.getString(1) ?: "").filter { it.isDigit() || it == '+' }
+                        if (n.isNotEmpty()) people.add(Person(n, num))
+                    }
+                }
+            }
+        }
+    }
     var amt by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var who by remember { mutableStateOf("") }
@@ -571,7 +703,12 @@ private fun AddScreen(
     val custom = if (mode == "inc") customInc else customExp
     val cats = (if (mode == "inc") Cats.income else Cats.expense) + custom
     val paise = runCatching { parsePaise(amt) }.getOrDefault(0L)
-    val canSave = paise > 0 && (mode != "lent" || who.isNotBlank())
+    val (eachShare, myShare) = Repo.shares(paise, people.size, includeMe)
+    val canSave = when (mode) {
+        "lent" -> paise > 0 && who.isNotBlank()
+        "split" -> paise > 0 && people.isNotEmpty() && eachShare > 0
+        else -> paise > 0
+    }
 
     fun press(k: String) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -589,7 +726,7 @@ private fun AddScreen(
 
     val shown = groupedInput(amt)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val fixed = when (mode) { "lent" -> 730.dp; else -> 660.dp + (if (cats.size >= 8) 56.dp * ((cats.size + 1) / 4 - 1) else 0.dp) }
+        val fixed = when (mode) { "lent" -> 730.dp; "split" -> 1100.dp; else -> 740.dp + (if (cats.size >= 8) 56.dp * ((cats.size + 1) / 4 - 1) else 0.dp) }
         val amountH = if (maxHeight - fixed > 90.dp) maxHeight - fixed else 90.dp
 
         Column(
@@ -600,13 +737,14 @@ private fun AddScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 LinkText("Back", onBack)
                 Row(Modifier.border(3.dp, Cream)) {
-                    listOf("exp" to "Expense", "inc" to "Income", "lent" to "Lent").forEach { (m, label) ->
+                    listOf("exp" to "Expense", "inc" to "Income", "lent" to "Lent", "split" to "Split").forEach { (m, label) ->
                         val on = mode == m
                         Box(
                             Modifier.height(44.dp).background(if (on) Cream else Ink).tap {
                                 mode = m
                                 if (m == "exp") cat = "Food"
                                 if (m == "inc") cat = "Salary"
+                                if (m == "split") cat = "Food"
                             }.padding(horizontal = 11.dp),
                             contentAlignment = Alignment.Center,
                         ) { Mono(label, Type.chip, color = if (on) Ink else Cream, bold = true) }
@@ -615,12 +753,68 @@ private fun AddScreen(
             }
 
             Column(Modifier.fillMaxWidth().height(amountH), verticalArrangement = Arrangement.Bottom) {
-                Mono(if (mode == "lent") "You paid for someone" else "Amount", Type.small, color = Muted, bold = true)
+                Mono(when (mode) { "lent" -> "You paid for someone"; "split" -> "Total you paid for everyone"; else -> "Amount" }, Type.small, color = Muted, bold = true)
                 Heading(
                     "₹$shown",
                     when { shown.length <= 6 -> 52.sp; shown.length <= 8 -> 42.sp; else -> 32.sp },
                     color = if (amt.isEmpty()) Muted else Cream,
                 )
+            }
+
+            if (mode != "lent" && mode != "split") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Mono(if (mode == "inc") "Received in" else "Paid with", Type.small, color = Muted, bold = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CatChip("Bank / UPI", !cash, Modifier.weight(1f), { cash = false })
+                        CatChip("Cash", cash, Modifier.weight(1f), { cash = true })
+                    }
+                }
+            }
+
+            if (mode == "split") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Mono("Split between", Type.small, color = Muted, bold = true)
+                    people.forEachIndexed { i, p ->
+                        val share = if (!includeMe && i == 0) eachShare + myShare else eachShare
+                        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Mono(p.name, Type.body, bold = true)
+                                if (p.phone.isNotBlank()) Mono(p.phone, Type.small, color = Muted)
+                            }
+                            if (paise > 0) Mono(rupees(share), Type.body, bold = true, color = Accent)
+                            Box(
+                                Modifier.size(48.dp).tap { people.removeAt(i) }.semantics { contentDescription = "Remove " + p.name },
+                                contentAlignment = Alignment.Center,
+                            ) { CrossIcon(Muted) }
+                        }
+                        Box(Modifier.fillMaxWidth().height(2.dp).background(Line))
+                    }
+                    if (people.isEmpty()) Mono("Add the friends you paid for. You are counted in by default.", Type.small, color = Muted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CatChip("From contacts", false, Modifier.weight(1f), {
+                            pickContact.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
+                        })
+                        CatChip("Type a name", false, Modifier.weight(1f), { pName = ""; pPhone = ""; showPerson = true })
+                    }
+                    CatChip(
+                        if (includeMe) "I am in the split" else "I am not in the split", includeMe,
+                        Modifier.fillMaxWidth(), { includeMe = !includeMe },
+                    )
+                    if (people.isNotEmpty() && paise > 0 && eachShare > 0) {
+                        Mono(
+                            "Each friend owes " + rupees(eachShare) + (if (includeMe) ". Your share is " + rupees(myShare) + "." else "."),
+                            Type.small, color = Muted,
+                        )
+                    }
+                    Mono("Remind them", Type.small, color = Muted, bold = true, modifier = Modifier.padding(top = 4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf<Pair<String, Int?>>("Tomorrow" to 1, "In 3 days" to 3, "In 1 week" to 7, "Never" to null).forEach { (label, d) ->
+                            CatChip(label, days == d, Modifier.weight(1f), { days = d })
+                        }
+                    }
+                    Mono("Your name in the message", Type.small, color = Muted, bold = true, modifier = Modifier.padding(top = 4.dp))
+                    NbField(nameField, { if (it.length <= 20) nameField = it }, "e.g. Akshad", KeyboardCapitalization.Words, focus)
+                }
             }
 
             if (mode == "lent") {
@@ -639,7 +833,7 @@ private fun AddScreen(
                         }
                     }
                 }
-            } else {
+            } else if (mode != "split" || includeMe) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Mono("Category", Type.small, color = Muted, bold = true)
                     val builtInCount = (if (mode == "inc") Cats.income else Cats.expense).size
@@ -671,8 +865,9 @@ private fun AddScreen(
 
             NbButton(
                 when {
-                    paise <= 0 -> when (mode) { "inc" -> "Save income"; "lent" -> "Lend"; else -> "Save expense" }
+                    paise <= 0 -> when (mode) { "inc" -> "Save income"; "lent" -> "Lend"; "split" -> "Split"; else -> "Save expense" }
                     mode == "lent" -> "Lend " + rupees(paise)
+                    mode == "split" -> "Split " + rupees(paise)
                     mode == "inc" -> "Save +" + rupees(paise)
                     else -> "Save −" + rupees(paise)
                 },
@@ -680,8 +875,9 @@ private fun AddScreen(
                     focus.clearFocus()
                     when (mode) {
                         "lent" -> onLend(paise, who.trim(), days)
-                        "inc" -> onSave(paise, cat, note)
-                        else -> onSave(-paise, cat, note)
+                        "split" -> onSplit(paise, cat, note, people.toList(), includeMe, days, nameField.trim())
+                        "inc" -> onSave(paise, cat, note, cash)
+                        else -> onSave(-paise, cat, note, cash)
                     }
                 },
                 Modifier.fillMaxWidth(),
@@ -690,6 +886,33 @@ private fun AddScreen(
         }
     }
 
+    if (showPerson) {
+        AlertDialog(
+            onDismissRequest = { showPerson = false },
+            title = { Text("Add a friend") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = pName, onValueChange = { if (it.length <= 24) pName = it }, singleLine = true,
+                        placeholder = { Text("Name") },
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    )
+                    OutlinedTextField(
+                        value = pPhone, onValueChange = { v -> if (v.length <= 15 && v.all { it.isDigit() || it == '+' }) pPhone = v }, singleLine = true,
+                        placeholder = { Text("Phone number (for the reminder)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    if (pName.isNotBlank()) people.add(Person(pName.trim(), pPhone))
+                    showPerson = false
+                }, enabled = pName.isNotBlank()) { Text("Add") }
+            },
+            dismissButton = { TextButton({ showPerson = false }) { Text("Cancel") } },
+        )
+    }
     if (showNew) {
         AlertDialog(
             onDismissRequest = { showNew = false },
@@ -731,6 +954,8 @@ private fun AccountScreen(
     status: Sync.Status,
     message: String?,
     busy: Boolean,
+    configured: Boolean,
+    onConnect: (String, String) -> Unit,
     onBack: () -> Unit,
     onSignIn: (String, String) -> Unit,
     onSignUp: (String, String) -> Unit,
@@ -739,6 +964,7 @@ private fun AccountScreen(
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var hint by remember { mutableStateOf<String?>(null) }
     val focus = LocalFocusManager.current
 
     Column(
@@ -750,10 +976,23 @@ private fun AccountScreen(
         Heading("Backup and sync", Type.title)
 
         when {
-            !Cloud.configured -> {
+            !configured -> {
+                var url by remember { mutableStateOf("") }
+                var key by remember { mutableStateOf("") }
                 Mono(
-                    "Online backup isn't set up in this build. Add your Supabase address and key to local.properties and rebuild. The steps are in the README.",
+                    "Connect your own Supabase project to back up and sync. In Supabase, open Project Settings, then API, and copy the Project URL and the anon (publishable) key. Never paste the secret or service_role key.",
                     Type.body, color = Muted,
+                )
+                Mono("Project URL", Type.small, color = Muted, bold = true)
+                NbField(url, { url = it.trim() }, "https://abcd.supabase.co", KeyboardCapitalization.None, focus, keyboardType = KeyboardType.Uri)
+                Mono("Anon / publishable key", Type.small, color = Muted, bold = true)
+                NbField(key, { key = it.trim() }, "Paste the key", KeyboardCapitalization.None, focus)
+                if (message != null) Mono(message, Type.body, color = Expense)
+                NbButton(
+                    if (busy) "Checking…" else "Connect",
+                    { focus.clearFocus(); onConnect(url, key) },
+                    Modifier.fillMaxWidth(),
+                    enabled = !busy && url.isNotBlank() && key.isNotBlank(),
                 )
             }
             status.email != null -> {
@@ -791,10 +1030,23 @@ private fun AccountScreen(
                     Mono("Password", Type.small, color = Muted, bold = true, modifier = Modifier.padding(top = 4.dp))
                     NbField(password, { password = it }, "At least 6 characters", KeyboardCapitalization.None, focus, keyboardType = KeyboardType.Password, password = true)
                 }
-                val ready = email.contains("@") && password.length >= 6 && !busy
-                NbButton(if (busy) "Please wait…" else "Sign in", { focus.clearFocus(); onSignIn(email, password) }, Modifier.fillMaxWidth(), enabled = ready)
-                LinkText("Create a new account", { focus.clearFocus(); if (ready) onSignUp(email, password) })
-                if (message != null) Mono(message, Type.small, color = Expense)
+                val ready = email.trim().contains("@") && password.length >= 6 && !busy
+                NbButton(if (busy) "Please wait…" else "Sign in", { hint = null; focus.clearFocus(); onSignIn(email, password) }, Modifier.fillMaxWidth(), enabled = ready)
+                LinkText("Create a new account", {
+                    focus.clearFocus()
+                    when {
+                        busy -> {}
+                        !email.trim().contains("@") -> hint = "Type your email address first."
+                        password.length < 6 -> hint = "Choose a password with at least 6 characters."
+                        else -> { hint = null; onSignUp(email, password) }
+                    }
+                })
+                if (busy) Mono("Contacting your online backup…", Type.body, color = Accent)
+                if (hint != null) Mono(hint!!, Type.body, color = Expense)
+                if (message != null && hint == null) {
+                    val good = message.startsWith("Account created") || message.startsWith("Connected")
+                    Mono(message, Type.body, color = if (good) Accent else Expense)
+                }
                 Mono(
                     "Signing in with a different account than before uploads this phone's entries to that account.",
                     Type.small, color = Muted,
@@ -826,16 +1078,21 @@ private fun BudgetDialog(current: Long, onDismiss: () -> Unit, onSave: (Long) ->
 }
 
 @Composable
-private fun BalanceDialog(current: Long, onDismiss: () -> Unit, onSave: (Long) -> Unit) {
+private fun BalanceDialog(
+    current: Long, onDismiss: () -> Unit,
+    title: String = "Set your balance (₹)",
+    blurb: String = "Type the amount you actually have right now. Kharcha saves the difference as an \"Adjust\" entry, so your history still adds up.",
+    onSave: (Long) -> Unit,
+) {
     var text by remember { mutableStateOf(BigDecimal.valueOf(current, 2).stripTrailingZeros().toPlainString()) }
     val ok = Regex("^-?\\d{0,9}(\\.\\d{0,2})?$")
     val value = text.toBigDecimalOrNull()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Set your balance (₹)") },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Type the amount you actually have right now. Kharcha saves the difference as an \"Adjust\" entry, so your history still adds up.")
+                Text(blurb)
                 OutlinedTextField(
                     value = text,
                     onValueChange = { v -> if (ok.matches(v)) text = v },
@@ -847,6 +1104,32 @@ private fun BalanceDialog(current: Long, onDismiss: () -> Unit, onSave: (Long) -
         confirmButton = {
             TextButton({ if (value != null) onSave(value.movePointRight(2).toLong()) }, enabled = value != null) { Text("Save") }
         },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun WithdrawDialog(onDismiss: () -> Unit, onSave: (Long) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val ok = Regex("^\\d{0,8}(\\.\\d{0,2})?$")
+    val value = text.toBigDecimalOrNull()
+    val valid = value != null && value.signum() > 0
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Withdraw from bank (₹)") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Moves money from your bank / UPI balance into cash in hand. It is not counted as spending.")
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { v -> if (ok.matches(v)) text = v },
+                    singleLine = true,
+                    placeholder = { Text("e.g. 2000") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+            }
+        },
+        confirmButton = { TextButton({ if (valid) onSave(value!!.movePointRight(2).toLong()) }, enabled = valid) { Text("Withdraw") } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
 }

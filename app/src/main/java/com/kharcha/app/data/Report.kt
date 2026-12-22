@@ -94,12 +94,13 @@ object Exporter {
 
         val all = Xlsx.Sheet(
             "Transactions",
-            listOf("Date", "Time", "Type", "Category", "Note", "Amount (Rs)", "Year", "Month", "Week"),
+            listOf("Date", "Time", "Type", "Category", "Note", "Amount (Rs)", "Year", "Month", "Week", "Paid with"),
             asc.map { t ->
                 wk.timeInMillis = t.ts
                 listOf(
                     day.format(Date(t.ts)), time.format(Date(t.ts)), typeOf(t), t.category, t.note, rs(t.paise),
                     wk.get(Calendar.YEAR), wk.get(Calendar.MONTH) + 1, wk.get(Calendar.WEEK_OF_YEAR),
+                    if (t.cash) "Cash" else "Bank / UPI",
                 )
             },
         )

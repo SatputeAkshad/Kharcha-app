@@ -33,11 +33,45 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.concurrent.TimeUnit
 
-/** Your own Supabase project. The address and key come from local.properties at build time. */
+/**
+ * Your Supabase project. The address and key can be baked into the app from local.properties at build time,
+ * or typed into the Account screen on the phone (kept only on this phone). A baked-in project wins.
+ */
 object Cloud {
-    val url: String get() = BuildConfig.SUPABASE_URL.trimEnd('/')
-    private val key: String get() = BuildConfig.SUPABASE_ANON_KEY
+    @Volatile private var typedUrl = ""
+    @Volatile private var typedKey = ""
+
+    fun load(c: Context) {
+        val p = c.getSharedPreferences("cloud", Context.MODE_PRIVATE)
+        typedUrl = p.getString("url", "") ?: ""
+        typedKey = p.getString("key", "") ?: ""
+    }
+
+    fun save(c: Context, url: String, key: String) {
+        c.getSharedPreferences("cloud", Context.MODE_PRIVATE).edit().putString("url", url.trim()).putString("key", key.trim()).apply()
+        load(c)
+    }
+
+    val url: String get() = BuildConfig.SUPABASE_URL.ifBlank { typedUrl }.trim().trimEnd('/')
+    private val key: String get() = BuildConfig.SUPABASE_ANON_KEY.ifBlank { typedKey }.trim()
     val configured: Boolean get() = url.startsWith("https://") && key.isNotBlank()
+
+    /** Tries an address and key before saving them. Returns null when they work, or a plain-words problem. */
+    fun check(url: String, key: String): String? {
+        val u = url.trim().trimEnd('/')
+        if (!u.startsWith("https://")) return "The address must start with https://"
+        if (key.isBlank()) return "Paste the anon / publishable key."
+        return try {
+            val r = http("GET", "$u/auth/v1/settings", mapOf("apikey" to key.trim()))
+            when {
+                r.code in 200..299 -> null
+                r.code == 401 || r.code == 403 -> "That key was not accepted. Use the anon or publishable key from Project Settings, API."
+                else -> "Could not use that address (code ${r.code}). Check the Project URL."
+            }
+        } catch (e: IOException) {
+            "Could not reach that address. Check the URL and your internet."
+        }
+    }
 
     /** Before sign-in only the public key is sent; afterwards the person's own session token is added. */
     fun headers(token: String? = null): Map<String, String> =
@@ -172,11 +206,12 @@ object Sync {
     private fun prefs(c: Context) = c.getSharedPreferences("sync", Context.MODE_PRIVATE)
 
     fun init(c: Context) {
+        Cloud.load(c)
         val s = Auth.session(c)
         status.value = Status(email = s?.email, lastSyncMs = prefs(c).getLong("last_sync", 0L))
     }
 
-    fun active(c: Context): Boolean = Cloud.configured && Auth.session(c) != null
+    fun active(c: Context): Boolean { Cloud.load(c); return Cloud.configured && Auth.session(c) != null }
 
     private val needsNetwork = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
@@ -217,19 +252,20 @@ object Sync {
 
     private fun txnJson(t: Txn, user: String) = JSONObject()
         .put("uid", t.uid).put("user_id", user).put("paise", t.paise).put("category", t.category)
-        .put("note", t.note).put("ts", t.ts).put("updated_at", t.updatedAt).put("deleted", t.deleted)
+        .put("note", t.note).put("ts", t.ts).put("updated_at", t.updatedAt).put("deleted", t.deleted).put("cash", t.cash)
 
     private fun loanJson(l: Loan, user: String) = JSONObject()
         .put("uid", l.uid).put("user_id", user).put("name", l.name).put("paise", l.paise).put("note", l.note)
         .put("created_ts", l.createdTs)
         .put("due_ts", l.dueTs ?: JSONObject.NULL).put("settled_ts", l.settledTs ?: JSONObject.NULL)
-        .put("updated_at", l.updatedAt).put("deleted", l.deleted)
+        .put("updated_at", l.updatedAt).put("deleted", l.deleted).put("phone", l.phone)
 
     private fun JSONObject.longOrNull(k: String): Long? = if (isNull(k)) null else getLong(k)
 
     // ---- Running a sync ----
 
     suspend fun run(c: Context): Outcome = withContext(Dispatchers.IO) {
+        Cloud.load(c)
         if (!Cloud.configured) return@withContext Outcome.SKIPPED
         lock.withLock {
             try {
@@ -336,7 +372,7 @@ object Sync {
             val remote = Txn(
                 id = local?.id ?: 0, paise = j.getLong("paise"), category = j.getString("category"),
                 note = j.optString("note"), ts = j.getLong("ts"), uid = j.getString("uid"),
-                updatedAt = j.getLong("updated_at"), deleted = j.optBoolean("deleted"), dirty = false,
+                updatedAt = j.getLong("updated_at"), deleted = j.optBoolean("deleted"), dirty = false, cash = j.optBoolean("cash"),
             )
             when {
                 local == null -> dao.insert(remote)
@@ -353,6 +389,7 @@ object Sync {
                 id = local?.id ?: 0, name = j.getString("name"), paise = j.getLong("paise"), note = j.optString("note"),
                 createdTs = j.getLong("created_ts"), dueTs = j.longOrNull("due_ts"), settledTs = j.longOrNull("settled_ts"),
                 uid = j.getString("uid"), updatedAt = j.getLong("updated_at"), deleted = j.optBoolean("deleted"), dirty = false,
+                phone = j.optString("phone"),
             )
             val changed = when {
                 local == null -> { dao.insert(remote); true }

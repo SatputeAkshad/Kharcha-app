@@ -25,8 +25,8 @@ android {
         applicationId = "com.kharcha.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.3.0"
+        versionCode = 9
+        versionName = "0.6.1"
         buildConfigField("String", "SUPABASE_URL", quoted(localProps.getProperty("supabase.url", "")))
         buildConfigField("String", "SUPABASE_ANON_KEY", quoted(localProps.getProperty("supabase.anonKey", "")))
     }

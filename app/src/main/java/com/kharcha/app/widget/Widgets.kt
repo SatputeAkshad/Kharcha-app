@@ -110,6 +110,7 @@ class BalanceWidget : GlanceAppWidget() {
                     Text(rupees(s.balance), style = txt(if (rupees(s.balance).length > 8) 17 else 21, Cream))
                     Spacer(GlanceModifier.height(6.dp))
                     Text("−" + rupeesAbs(s.today) + " today", style = txt(12, Expense))
+                    Text("Cash " + rupeesAbs(s.cash), style = txt(12, Muted))
                 }
             }
         }
@@ -147,7 +148,11 @@ class DashboardWidget : GlanceAppWidget() {
                         Text(SimpleDateFormat("MMM", Locale.ENGLISH).format(Date()) + ", $pct% of budget", style = txt(12, Muted))
                     }
                     Spacer(GlanceModifier.defaultWeight())
-                    Text(rupees(s.balance), style = txt(28, Cream))
+                    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                        Text(rupees(s.balance), style = txt(28, Cream))
+                        Spacer(GlanceModifier.defaultWeight())
+                        Text("Cash " + rupeesAbs(s.cash), style = txt(13, Muted))
+                    }
                     Spacer(GlanceModifier.height(6.dp))
                     LinearProgressIndicator(
                         progress = frac,
